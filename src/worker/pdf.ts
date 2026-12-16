@@ -108,7 +108,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     }
     for (const duty of duties)
       row(`${venue}: ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`,
-        clean(duty.class), 'duty');
+        '', 'duty');
   }
 
   if (snapshot.unfilled_venues?.length) {

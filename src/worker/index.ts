@@ -14,6 +14,9 @@ const audit = (env: Env, user: string | null, action: string, entity: string, re
   env.DB.prepare('INSERT INTO audit_logs (user_id, action, entity, result) VALUES (?,?,?,?)').bind(user, action, entity, result).run();
 const validName = (s: unknown) => typeof s === 'string' && /^[\w.-]{3,40}$/.test(s);
 const validPw = (s: unknown) => typeof s === 'string' && s.length >= 10 && s.length <= 128;
+const withoutLegacyPrefectFields = (record: any) => Object.fromEntries(
+  Object.entries(record).filter(([field]) => field !== 'class' && field !== 'section_id')
+);
 const newUser = async (env: Env, name: string, pw: string, role: string) => {
   const id = crypto.randomUUID();
   await env.DB.prepare('INSERT INTO users (id, username, password_hash, role) VALUES (?,?,?,?)').bind(id, name, await hashPassword(pw), role).run();
@@ -123,11 +126,15 @@ async function handle(req: Request, env: Env): Promise<Response> {
     ).bind(savedDuty[1]).first();
     if (!saved) return json({ error: 'Confirmed duty snapshot not found' }, 404);
     const snapshot = JSON.parse(saved.data_json);
-    if (savedDuty[2] === 'snapshot') return json(snapshot);
-    const columns = ['category', 'section', 'venue', 'name', 'grade', 'gender', 'class', 'position', 'source'];
+    if (savedDuty[2] === 'snapshot') return json({
+      ...snapshot,
+      head_board: (snapshot.head_board ?? []).map(withoutLegacyPrefectFields),
+      duties: (snapshot.duties ?? []).map(withoutLegacyPrefectFields)
+    });
+    const columns = ['category', 'section', 'venue', 'name', 'grade', 'gender', 'position', 'source'];
     const rows = [
-      ...(snapshot.head_board ?? []).map((p: any) => ['Head Board', '', '', p.name, p.grade, p.gender ?? '', p.class, p.position, '']),
-      ...(snapshot.duties ?? []).map((p: any) => ['Duty', p.section ?? '', p.venue, p.name, p.grade, p.gender ?? '', p.class, p.position, p.source])
+      ...(snapshot.head_board ?? []).map((p: any) => ['Head Board', '', '', p.name, p.grade, p.gender ?? '', p.position, '']),
+      ...(snapshot.duties ?? []).map((p: any) => ['Duty', p.section ?? '', p.venue, p.name, p.grade, p.gender ?? '', p.position, p.source])
     ];
     const cell = (value: unknown) => `"${String(value ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
     const csv = [columns.join(','), ...rows.map((row: unknown[]) => row.map(cell).join(','))].join('\r\n');
@@ -150,6 +157,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
   }
   if (req.method !== 'GET' && /^\/api\/(prefects|venues|sections)\b/.test(url.pathname)) return writeData(req.method, url.pathname, body, me, env);
   const list = /^GET \/api\/(prefects|venues|sections)$/.exec(route)?.[1]; // every role may read
+  if (list === 'prefects')
+    return json((await env.DB.prepare('SELECT id,full_name,grade,gender,position,active,created_at FROM prefects').all()).results);
   if (list) return json((await env.DB.prepare(`SELECT * FROM ${list}`).all()).results);
 
   if (url.pathname.startsWith('/api/allocations')) return allocations(req.method, url.pathname, body, me, env);

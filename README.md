@@ -38,6 +38,10 @@ There are no default login credentials. Create the first Super Admin once during
 
 The `.env.example` file lists local environment variable names. Do not commit `.env` files, database URLs, setup tokens, Blob tokens, or database exports.
 
+### Apply schema updates to an existing Neon database
+
+Before deploying this version to an existing database, apply [`schema/migrations/0001_remove_prefect_class_section.sql`](./schema/migrations/0001_remove_prefect_class_section.sql) in the Neon SQL Editor (or with `psql`). This permanently drops the prefect `class` and prefect-to-section columns and their stored values. Section records and venue-to-section links are unchanged. Existing immutable audit and saved-duty history remain stored, but the removed fields are excluded from application responses and exports.
+
 ## Local development and checks
 
 ```powershell
@@ -94,7 +98,7 @@ Also retain the original uploaded logo image separately. A database restore does
 - Backend-enforced Super Admin, Admin, Duty Editor, and Visitor roles.
 - Self-service username changes with current-password verification; password changes remain separately protected.
 - Prefect, venue, section, and settings management with input validation and append-only change history.
-- Male/Female prefect data, CSV/XLSX import with preview and duplicate checks, export, and downloadable templates.
+- Male/Female prefect data without class or prefect-to-section fields; CSV/XLSX import with preview and duplicate checks, export, and downloadable templates. Sections remain available for organizing venues.
 - Draft duty allocations, manual and automatic assignment previews, Auto Fill Gaps, validation, confirmed snapshots, and PDF/CSV export.
 - Undo, redo, and rewind previews; searchable saved duty lists and a read-only audit log.
 - Sujatha Vidyalaya branding, bundled logo, optional uploaded logo, English PDF export, responsive interface, and light/dark themes.

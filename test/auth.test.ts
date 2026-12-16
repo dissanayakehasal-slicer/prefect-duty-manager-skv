@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/worker/index.ts';
 
 const db = new DatabaseSync(':memory:');
-db.exec(readFileSync('migrations/0001_init.sql', 'utf8'));
+for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
 const stmt = (sql: string, a: any[] = []): any => ({
   bind: (...x: any[]) => stmt(sql, x),
   run: async () => db.prepare(sql).run(...a),

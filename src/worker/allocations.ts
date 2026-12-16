@@ -68,7 +68,7 @@ export async function allocations(method: string, path: string, body: any, me: a
     const blocking = validate(prefects, venues, assignments).filter(i => blockingCodes.has(i.code));
     if (blocking.length) return reply({ error: 'Resolve assignment conflicts before confirming', issues: blocking }, 409);
     const school = await all(env, 'SELECT * FROM settings');
-    const pick = (p: any) => ({ name: p.name, grade: p.grade, gender: p.gender, class: p.class, position: p.position });
+    const pick = (p: any) => ({ name: p.name, grade: p.grade, gender: p.gender, position: p.position });
     const unfilled_venues = venues.filter(v => v.active).map(v => {
       const assigned = assignments.filter(a => a.venueId === v.id).length;
       return { venue: v.name, section: v.section, minimum: v.min, assigned, missing: Math.max(0, v.min - assigned) };

@@ -6,7 +6,6 @@ const int = (a: number, b: number): Check => v => Number.isInteger(v) && v >= a 
 const flag = int(0, 1);
 export const TABLES: Record<string, Record<string, [Check, unknown?]>> = { // column: [check, default]
   prefects: { full_name: [text], grade: [int(1, 13)], gender: [v => v === null || ['M', 'F'].includes(v), null],
-    class: [text], section_id: [optText, null],
     position: [v => v === null || ['head', 'deputy_head', 'games_captain', 'deputy_games_captain'].includes(v), null], active: [flag, 1] },
   venues: { name: [text], section_id: [optText, null], grade: [v => v === null || int(1, 13)(v), null],
     min_prefects: [int(0, 100)], max_prefects: [int(0, 100)], active: [flag, 1] },

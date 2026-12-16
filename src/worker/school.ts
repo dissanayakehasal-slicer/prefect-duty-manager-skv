@@ -35,11 +35,14 @@ export function parseCsv(s: string) {
 }
 
 const COLUMNS: Record<string, string[]> = {
-  prefects: ['full_name', 'grade', 'gender', 'class', 'section'],
+  prefects: ['full_name', 'grade', 'gender'],
   venues: ['name', 'section', 'grade', 'min_prefects', 'max_prefects']
 };
-const keyOf = (t: string, r: any) => (t === 'venues' ? r.name : `${r.full_name}|${r.grade}|${r.class}`).toLowerCase();
+const keyOf = (t: string, r: any) => (t === 'venues' ? r.name : `${r.full_name}|${r.grade}`).toLowerCase();
 const all = async (env: any, sql: string) => (await env.DB.prepare(sql).all()).results as any[];
+const exportRows = (table: string, env: any) => all(env, table === 'venues'
+  ? 'SELECT t.*, s.name AS section FROM venues t LEFT JOIN sections s ON s.id=t.section_id'
+  : 'SELECT * FROM prefects');
 
 async function commitImport(table: string, header: string[], lines: { line: number; cells: string[] }[], me: any, env: any, confirm: boolean) {
   const cols = COLUMNS[table];
@@ -47,7 +50,9 @@ async function commitImport(table: string, header: string[], lines: { line: numb
   const required = cols.filter(column => !(table === 'prefects' && column === 'gender'));
   if (required.some(c => !header.includes(c))) return reply({ error: `Required columns: ${required.join(', ')}` }, 400);
   if (!lines.length || lines.length > 1000) return reply({ error: 'Import 1 to 1000 rows' }, 400);
-  const sections = new Map((await all(env, 'SELECT id,name FROM sections')).map(s => [s.name.toLowerCase(), s.id]));
+  const sections = table === 'venues'
+    ? new Map((await all(env, 'SELECT id,name FROM sections')).map(s => [s.name.toLowerCase(), s.id]))
+    : new Map<string, string>();
   const seen = new Set((await all(env, `SELECT * FROM ${table}`)).map(r => keyOf(table, r)));
   const errors: { line: number; error: string }[] = [], rows: any[] = [];
   for (const { line, cells } of lines) {
@@ -60,7 +65,7 @@ async function commitImport(table: string, header: string[], lines: { line: numb
       row.gender = gender === '' ? null : ['m', 'male'].includes(gender) ? 'M'
         : ['f', 'female'].includes(gender) ? 'F' : raw.gender;
     }
-    row.section_id = raw.section ? sections.get(String(raw.section).toLowerCase()) ?? null : null;
+    if (table === 'venues') row.section_id = raw.section ? sections.get(String(raw.section).toLowerCase()) ?? null : null;
     const bad = Object.entries(TABLES[table]).filter(([c, [check]]) => !check(row[c])).map(([c]) => c === 'section_id' ? 'section' : c);
     if (raw.section && !row.section_id && !bad.includes('section')) bad.push('section');
     if (table === 'venues' && row.max_prefects < row.min_prefects) bad.push('max_prefects');
@@ -125,7 +130,7 @@ export async function importXlsx(table: string, body: any, me: any, env: any) {
 export async function exportCsv(table: string, me: any, env: any) {
   if (!isAdmin(me.role)) return reply({ error: 'Forbidden' }, 403);
   const cols = COLUMNS[table];
-  const rows = await all(env, `SELECT t.*, s.name AS section FROM ${table} t LEFT JOIN sections s ON s.id=t.section_id`);
+  const rows = await exportRows(table, env);
   // Prefix formula characters so spreadsheets treat the cell as text.
   const cell = (v: any) => `"${String(v ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
   const value = (row: any, column: string) => column === 'gender'
@@ -141,7 +146,7 @@ const NUMERIC = new Set(['grade', 'min_prefects', 'max_prefects']);
 export async function exportXlsx(table: string, me: any, env: any) {
   if (!isAdmin(me.role)) return reply({ error: 'Forbidden' }, 403);
   const cols = COLUMNS[table];
-  const records = await all(env, `SELECT t.*, s.name AS section FROM ${table} t LEFT JOIN sections s ON s.id=t.section_id`);
+  const records = await exportRows(table, env);
   const grid = [cols, ...records.map(r => cols.map(c => {
     const v = c === 'gender' ? r.gender === 'M' ? 'Male' : r.gender === 'F' ? 'Female' : null : r[c];
     if (v == null || v === '') return null;

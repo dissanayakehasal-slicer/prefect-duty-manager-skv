@@ -11,7 +11,7 @@ const stmt = (sql: string, a: any[] = []): any => ({ bind: (...x: any[]) => stmt
 const env = { DB: { prepare: stmt, batch: async (ops: any[]) => {
   db.exec('BEGIN'); try { for (const o of ops) await o.run(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } } } };
 db.exec(`INSERT INTO users (id,username,password_hash,role) VALUES ('u','root','x','super_admin');
-  INSERT INTO prefects (id,full_name,grade,class) VALUES ('a','Amaya',12,'A'),('b','Bimali',11,'B');
+  INSERT INTO prefects (id,full_name,grade) VALUES ('a','Amaya',12),('b','Bimali',11);
   INSERT INTO venues (id,name,min_prefects,max_prefects) VALUES ('v','Gate',1,1),('w','Hall',1,2);`);
 const me = { id: 'u', role: 'duty_editor' };
 const call = async (path: string, body: any = {}, method = 'POST', who = me) => {
@@ -34,7 +34,9 @@ test('preview, apply, manual assign and confirm', async () => {
   assert.equal((await call(`/${id}/assign`, { version: 3, venueId: amayaAt, add: ['a'] })).status, 200);
   assert.equal((await call(`/${id}/confirm`, { version: 4 })).status, 200);
   assert.equal((await call(`/${id}/assign`, { version: 5, venueId: 'v', remove: ['a'] })).status, 409);
-  assert.match((db.prepare('SELECT data_json FROM allocation_snapshots').get() as any).data_json, /Amaya/);
+  const saved = (db.prepare('SELECT data_json FROM allocation_snapshots').get() as any).data_json;
+  assert.match(saved, /Amaya/);
+  assert.doesNotMatch(saved, /"class"|"section_id"/);
 });
 
 test('confirms partial and empty drafts while recording venue vacancies', async () => {
@@ -49,7 +51,7 @@ test('confirms partial and empty drafts while recording venue vacancies', async 
 });
 
 test('manual assignments can explicitly override a seniority warning', async () => {
-  db.exec(`INSERT INTO prefects (id,full_name,grade,class,active) VALUES ('junior','Junior Prefect',9,'C',1);
+  db.exec(`INSERT INTO prefects (id,full_name,grade,active) VALUES ('junior','Junior Prefect',9,1);
     INSERT INTO venues (id,name,grade,min_prefects,max_prefects) VALUES ('upper','Upper Hall',12,1,1);`);
   const { id } = await call('', { academic_year: '2027', term: '3' });
   const request = { version: 1, venueId: 'upper', add: ['junior'] };
@@ -61,7 +63,7 @@ test('manual assignments can explicitly override a seniority warning', async () 
 });
 
 test('still blocks confirming unsafe assignments despite allowing vacancies', async () => {
-  db.exec(`INSERT INTO prefects (id,full_name,grade,class,active) VALUES ('inactive','Inactive Prefect',12,'D',0);`);
+  db.exec(`INSERT INTO prefects (id,full_name,grade,active) VALUES ('inactive','Inactive Prefect',12,0);`);
   const { id } = await call('', { academic_year: '2028', term: '1' });
   db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run(id, 'v', 'inactive', 'manual');
   const result = await call(`/${id}/confirm`, { version: 1 });

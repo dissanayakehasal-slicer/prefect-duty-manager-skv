@@ -1,7 +1,7 @@
 import { reply } from './data.ts';
 
 const writableTables: Record<string, string[]> = {
-  prefects: ['id', 'full_name', 'grade', 'gender', 'class', 'section_id', 'position', 'active', 'created_at'],
+  prefects: ['id', 'full_name', 'grade', 'gender', 'position', 'active', 'created_at'],
   venues: ['id', 'name', 'section_id', 'grade', 'min_prefects', 'max_prefects', 'active'],
   sections: ['id', 'name', 'head', 'co_head'],
   allocations: ['id', 'academic_year', 'term', 'status', 'version', 'created_by', 'created_at'],
@@ -14,6 +14,17 @@ const readAll = async (env: any, sql: string, ...args: unknown[]) =>
   (await env.DB.prepare(sql).bind(...args).all()).results as any[];
 const maxSeq = async (env: any) =>
   Number((await env.DB.prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM change_events').first()).seq);
+
+function currentFields(table: string, value: any) {
+  if (table !== 'prefects' || !value || typeof value !== 'object') return value;
+  const allowed = new Set(writableTables.prefects);
+  return Object.fromEntries(Object.entries(value).filter(([field]) => allowed.has(field)));
+}
+
+function visibleEventState(table: string, value: string | null) {
+  const state = currentFields(table, parse(value));
+  return state === null ? null : JSON.stringify(state);
+}
 
 function stateCheck(event: any, expected: any): { sql: string; args: unknown[] } {
   const { table_name: table, record_id: id } = event;
@@ -52,7 +63,7 @@ function guard(events: any[], version: number, postgres: boolean) {
     return true;
   });
   const expected = latest.map(event => {
-    const state = parse(event.after_json);
+    const state = currentFields(event.table_name, parse(event.after_json));
     if (event.table_name !== 'assignments') return { table: event.table_name, id: event.record_id, state };
     const [allocationId, venueId, prefectId] = event.record_id.split(':');
     if (!allocationId || !venueId || !prefectId) throw new Error('Invalid assignment history record');
@@ -238,10 +249,15 @@ export async function history(method: string, url: URL, body: any, me: any, env:
   if (method === 'GET' && path === '/api/history') {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-    return reply(await readAll(env, `SELECT e.*,u.username,
+    const events = await readAll(env, `SELECT e.*,u.username,
       (SELECT r.category FROM change_events r WHERE r.reverts_batch=e.batch_id ORDER BY r.seq DESC LIMIT 1) AS history_action
       FROM change_events e
-      LEFT JOIN users u ON u.id=e.user_id WHERE e.seq < ? ORDER BY e.seq DESC LIMIT ?`, before, limit));
+      LEFT JOIN users u ON u.id=e.user_id WHERE e.seq < ? ORDER BY e.seq DESC LIMIT ?`, before, limit);
+    return reply(events.map(event => event.table_name === 'prefects' ? {
+      ...event,
+      before_json: visibleEventState(event.table_name, event.before_json),
+      after_json: visibleEventState(event.table_name, event.after_json)
+    } : event));
   }
   if (method === 'GET' && path === '/api/history/audit') {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
@@ -253,7 +269,8 @@ export async function history(method: string, url: URL, body: any, me: any, env:
     const prepared = await prepareUndo(undo[1], env);
     if (!prepared) return reply({ error: 'This batch cannot be undone' }, 409);
     if (method === 'GET' && undo[2]) return reply({ version: prepared.version,
-      changes: prepared.events.map(e => ({ table: e.table_name, id: e.record_id, before: parse(e.after_json), after: parse(e.before_json) })) });
+      changes: prepared.events.map(e => ({ table: e.table_name, id: e.record_id,
+        before: currentFields(e.table_name, parse(e.after_json)), after: currentFields(e.table_name, parse(e.before_json)) })) });
     if (method === 'POST' && !undo[2]) {
       if (body.version !== prepared.version) return reply({ error: 'History changed. Reload the preview.' }, 409);
       return applyEvents(prepared.events, 'undo', prepared.version, me, env, undo[1]);
@@ -264,7 +281,8 @@ export async function history(method: string, url: URL, body: any, me: any, env:
     const prepared = await prepareRedo(redo[1], env);
     if (!prepared) return reply({ error: 'This batch cannot be redone' }, 409);
     if (method === 'GET' && redo[2]) return reply({ version: prepared.version,
-      changes: prepared.events.map(e => ({ table: e.table_name, id: e.record_id, before: parse(e.after_json), after: parse(e.before_json) })) });
+      changes: prepared.events.map(e => ({ table: e.table_name, id: e.record_id,
+        before: currentFields(e.table_name, parse(e.after_json)), after: currentFields(e.table_name, parse(e.before_json)) })) });
     if (method === 'POST' && !redo[2]) {
       if (body.version !== prepared.version) return reply({ error: 'History changed. Reload the preview.' }, 409);
       return applyEvents(prepared.events, 'redo', prepared.version, me, env, redo[1]);

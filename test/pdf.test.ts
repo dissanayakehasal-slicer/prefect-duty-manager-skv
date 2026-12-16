@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { PDFDocument } from 'pdf-lib';
 import { decodePDFRawStream } from 'pdf-lib/cjs/core/streams/decode.js';
 import { exportDutyPdf, uploadLogo } from '../src/worker/pdf.ts';
+import worker from '../src/worker/index.ts';
+import { sha256 } from '../src/worker/auth.ts';
 
 const db = new DatabaseSync(':memory:');
 for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
@@ -41,7 +43,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   const duties = Array.from({ length: 60 }, (_, i) => ({
     venue: `Hall ${i}`, section: i % 2 ? 'Science' : null,
     name: i === 0 ? 'නිමල් පෙරේරා' : `Prefect ${i}`, grade: i === 0 ? 10 : 12,
-    gender: i === 0 ? 'F' : 'M', class: 'A'
+    gender: i === 0 ? 'F' : 'M', class: 'LegacyClassValue', section_id: 'LegacySectionValue'
   }));
   const snapshot = { academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
     head_board: [{ name: 'Head Board Member', grade: 13, gender: 'M', position: 'head' }],
@@ -69,6 +71,28 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('(G13,M)'));
   assert.ok(pdfText.includes('(G10,F)'));
+  assert.ok(!pdfText.includes('LegacyClassValue'));
+  assert.ok(!pdfText.includes('LegacySectionValue'));
+
+  const token = 'a'.repeat(64);
+  db.prepare("INSERT INTO sessions VALUES (?,?,'2099-01-01 00:00:00')").run(await sha256(token), 'u');
+  const snapshotResponse = await worker.fetch(new Request('https://x.test/api/allocations/a/snapshot', {
+    headers: { cookie: `sid=${token}` }
+  }), env);
+  const publicSnapshot: any = await snapshotResponse.json();
+  assert.equal(snapshotResponse.status, 200);
+  assert.ok(!JSON.stringify(publicSnapshot).includes('LegacyClassValue'));
+  assert.ok(!('class' in publicSnapshot.duties[0]));
+  assert.ok(!('section_id' in publicSnapshot.duties[0]));
+  const csvResponse = await worker.fetch(new Request('https://x.test/api/allocations/a/export.csv', {
+    headers: { cookie: `sid=${token}` }
+  }), env);
+  const csv = await csvResponse.text();
+  assert.equal(csvResponse.status, 200);
+  assert.match(csv, /category,section,venue,name,grade,gender,position,source/);
+  assert.ok(!csv.includes('LegacyClassValue'));
+  assert.ok(!csv.includes('LegacySectionValue'));
+
   db.prepare("DELETE FROM assets WHERE id='school_logo'").run();
   assert.equal((await exportDutyPdf('a', { role: 'duty_editor' }, env)).status, 200);
   assert.equal((await exportDutyPdf('missing', { role: 'admin' }, env)).status, 409);

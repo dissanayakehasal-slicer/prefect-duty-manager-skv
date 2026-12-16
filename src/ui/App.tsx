@@ -12,7 +12,7 @@ type Me = { id: string; username: string; role: Role };
 type Row = Record<string, any>;
 type Section = { id: string; name: string };
 type Venue = { id: string; name: string; section_id: string | null; min_prefects: number; max_prefects: number; active: number };
-type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; class: string; section_id: string | null; position: string | null; active: number };
+type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; position: string | null; active: number };
 type Allocation = { id: string; academic_year: string; term: string; status: string; version: number };
 type Assignment = { venueId: string; prefectId: string; source: string };
 
@@ -207,7 +207,7 @@ function App() {
     setMe(null);
   };
   const openNew = (table: string) => {
-    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', class: '', section_id: '', position: '', active: 1 }
+    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', position: '', active: 1 }
       : table === 'venues' ? { name: '', section_id: '', grade: '', min_prefects: 0, max_prefects: 1, active: 1 }
         : { name: '', head: '', co_head: '' };
     setForm(defaults); setModal({ table });
@@ -459,12 +459,12 @@ function App() {
       const source = table === 'prefects' ? page === 'Head Board' ? prefects.filter(p => p.position) : prefects
         : table === 'venues' ? venues : sections;
       const columns: Record<string, string[]> = {
-        prefects: ['full_name', 'grade', 'gender', 'class', 'section_id', 'position', 'active'],
+        prefects: ['full_name', 'grade', 'gender', 'position', 'active'],
         venues: ['name', 'section_id', 'grade', 'min_prefects', 'max_prefects', 'active'],
         sections: ['name', 'head', 'co_head']
       };
-      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', class: 'Class', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head', co_head: 'Co-head', min_prefects: 'Minimum', max_prefects: 'Capacity' };
-      const rows: Row[] = table === 'prefects' ? filterRows(source as Prefect[], ['full_name', 'gender', 'class', 'position'])
+      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head', co_head: 'Co-head', min_prefects: 'Minimum', max_prefects: 'Capacity' };
+      const rows: Row[] = table === 'prefects' ? filterRows(source as Prefect[], ['full_name', 'gender', 'position'])
         : table === 'venues' ? filterRows(source as Venue[], ['name'])
           : filterRows(source as Section[], ['name', 'head', 'co_head']);
       return <section className="panel">
@@ -494,7 +494,7 @@ function App() {
       const venuesNeedingPrefects = venueLoads.filter(({ venue, assigned }) => assigned === 0 || assigned < venue.min_prefects);
       const manualCandidates = selectedVenue ? prefects.filter(p =>
         (p.active || (detail?.assignments as Assignment[] ?? []).some(a => a.prefectId === p.id && a.venueId === selectedVenue))
-        && `${p.full_name} ${p.grade} ${p.class}`.toLowerCase().includes(query.toLowerCase())) : [];
+        && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase())) : [];
       const venueAssignments = (detail?.assignments as Assignment[] ?? []).filter(a => a.venueId === selectedVenue);
       const hasManualChanges = selectedPrefects.length !== venueAssignments.length
         || selectedPrefects.some(id => !venueAssignments.some(a => a.prefectId === id));
@@ -549,7 +549,7 @@ function App() {
                   const chosen = selectedPrefects.includes(person.id);
                   return <label className={`picker-row ${assignedElsewhere ? 'disabled' : ''}`} key={person.id}>
                     <input type="checkbox" checked={chosen} disabled={assignedElsewhere || Boolean(person.position)} onChange={e => setSelectedPrefects(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))} />
-                    <span>{person.full_name}<small>Grade {person.grade} · {person.class}{person.position ? ` · ${person.position.replace(/_/g, ' ')}` : ''}</small></span>
+                    <span>{person.full_name}<small>Grade {person.grade}{person.position ? ` · ${person.position.replace(/_/g, ' ')}` : ''}</small></span>
                     {assignedElsewhere && <small>Assigned elsewhere</small>}
                   </label>;
                 })}{!manualCandidates.length && <Empty title={prefects.some(p => p.active && !p.position) ? 'No matching prefects' : 'No active prefects to assign'} message="Add or activate a prefect in Prefects, then return here." />}</div>
@@ -565,7 +565,7 @@ function App() {
       const confirmed = allocations.filter(a => a.status === 'confirmed');
       const left = snapshots[compareIds[0]], right = snapshots[compareIds[1]];
       const summary = (s: any) => `${s?.duties?.length ?? 0} assigned duties · ${s?.unfilled_venues?.length ?? 0} unfilled venues · ${s?.head_board?.length ?? 0} Head Board members`;
-      const dutyKey = (duty: Row) => `${duty.section ?? 'Independent'}|${duty.venue}|${duty.name}|${duty.grade}|${duty.class}|${duty.position}|${duty.source}`;
+      const dutyKey = (duty: Row) => `${duty.section ?? 'Independent'}|${duty.venue}|${duty.name}|${duty.grade}|${duty.position}|${duty.source}`;
       const leftDuties = new Map<string, Row>((left?.duties ?? []).map((duty: Row) => [dutyKey(duty), duty] as [string, Row]));
       const rightDuties = new Map<string, Row>((right?.duties ?? []).map((duty: Row) => [dutyKey(duty), duty] as [string, Row]));
       const removedDuties = [...leftDuties].filter(([key]) => !rightDuties.has(key)).map(([, duty]) => duty);
@@ -673,8 +673,8 @@ function App() {
 
   const dataFields = modal?.table === 'prefects'
     ? [
-      ['full_name', 'Full name', 'text'], ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'], ['class', 'Class', 'text'],
-      ['section_id', 'Section', 'section'], ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
+      ['full_name', 'Full name', 'text'], ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'],
+      ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
     ]
     : modal?.table === 'venues'
       ? [['name', 'Venue name', 'text'], ['section_id', 'Section', 'section'], ['grade', 'Grade (optional)', 'optional-number'], ['min_prefects', 'Minimum prefects', 'number'], ['max_prefects', 'Capacity', 'number'], ['active', 'Active', 'active']]
