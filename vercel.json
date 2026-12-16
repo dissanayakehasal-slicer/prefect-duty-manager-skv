@@ -2,8 +2,22 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/:resource/:endpoint/:tail/:rest*",
+      "destination": "/api/router?__svpdms_route=:resource/:endpoint/:tail/:rest*"
+    },
+    {
+      "source": "/api/:resource/:endpoint",
+      "destination": "/api/router?__svpdms_route=:resource/:endpoint"
+    }
+  ],
   "functions": {
     "api/[...path].ts": {
+      "includeFiles": "assets/logo.png",
+      "maxDuration": 30
+    },
+    "api/router.ts": {
       "includeFiles": "assets/logo.png",
       "maxDuration": 30
     }
