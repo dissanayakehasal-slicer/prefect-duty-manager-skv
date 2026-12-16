@@ -77,6 +77,28 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (!me) return json({ error: 'Not signed in' }, 401);
 
   if (route === 'GET /api/me') return json(me);
+  if (route === 'PATCH /api/me') {
+    if (Object.keys(body).some(key => !['username', 'current'].includes(key))
+      || !validName(body.username) || typeof body.current !== 'string' || body.current.length > 128)
+      return json({ error: 'Provide a valid username and your current password' }, 400);
+    if (body.username === me.username) return json({ error: 'Username is unchanged' }, 400);
+    const account = await env.DB.prepare('SELECT password_hash FROM users WHERE id=? AND active=1').bind(me.id).first();
+    if (!account || !(await verifyPassword(body.current, account.password_hash)))
+      return json({ error: 'Current password is incorrect' }, 400);
+    if (await env.DB.prepare('SELECT 1 FROM users WHERE lower(username)=lower(?) AND id!=?').bind(body.username, me.id).first())
+      return json({ error: 'Username is already used' }, 409);
+    try {
+      await env.DB.batch([
+        env.DB.prepare('UPDATE users SET username=? WHERE id=?').bind(body.username, me.id),
+        env.DB.prepare("INSERT INTO audit_logs (user_id,action,entity,result) VALUES (?,'account.username.change',?,'ok')")
+          .bind(me.id, me.id)
+      ]);
+    } catch (error) {
+      if (/unique|duplicate key/i.test(String(error))) return json({ error: 'Username is already used' }, 409);
+      throw error;
+    }
+    return json({ username: body.username });
+  }
   if (route === 'POST /api/logout') {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha256(token!)).run();
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });

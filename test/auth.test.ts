@@ -35,6 +35,14 @@ test('setup, roles, disable and rate limit', async () => {
   const ids: Record<string, string> = {};
   for (const role of ['admin', 'duty_editor', 'visitor'])
     ids[role] = ((await (await call('POST', '/api/users', { username: role, password: su.password, role }, root)).json()) as any).id;
+  assert.equal((await call('PATCH', '/api/me', { username: 'hasal', current: 'incorrect-password' }, root)).status, 400);
+  assert.equal((await call('PATCH', '/api/me', { username: 'ADMIN', current: su.password }, root)).status, 409);
+  assert.equal((await call('PATCH', '/api/me', { username: 'invalid username', current: su.password }, root)).status, 400);
+  const renamed: any = await (await call('PATCH', '/api/me', { username: 'hasal', current: su.password }, root)).json();
+  assert.equal(renamed.username, 'hasal');
+  assert.equal(((await (await call('GET', '/api/me', undefined, root)).json()) as any).username, 'hasal');
+  assert.equal((await call('POST', '/api/login', { username: 'hasal', password: su.password })).status, 200);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action='account.username.change'").get()!.n, 1);
   for (const role of Object.keys(ids)) {
     const c = await login(role);
     assert.equal((await call('GET', '/api/prefects', undefined, c)).status, 200);

@@ -92,6 +92,7 @@ Also retain the original uploaded logo image separately. A database restore does
 ## Features
 
 - Backend-enforced Super Admin, Admin, Duty Editor, and Visitor roles.
+- Self-service username changes with current-password verification; password changes remain separately protected.
 - Prefect, venue, section, and settings management with input validation and append-only change history.
 - Male/Female prefect data, CSV/XLSX import with preview and duplicate checks, export, and downloadable templates.
 - Draft duty allocations, manual and automatic assignment previews, Auto Fill Gaps, validation, confirmed snapshots, and PDF/CSV export.

@@ -382,6 +382,18 @@ function App() {
       await reload(); notify('Settings saved');
     } catch (e) { setError((e as Error).message); }
   };
+  const saveUsername = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    try {
+      const result = await api('/me', json('PATCH', { username: values.get('username'), current: values.get('current') })) as { username: string };
+      setMe(current => current ? { ...current, username: result.username } : current);
+      const currentPassword = form.elements.namedItem('current');
+      if (currentPassword instanceof HTMLInputElement) currentPassword.value = '';
+      notify('Username updated');
+    } catch (e) { setError((e as Error).message); }
+  };
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -651,8 +663,9 @@ function App() {
           <button className="primary">Save settings</button></form>
         <div className="logo-upload"><div><h4>School logo</h4><p className="muted">PNG or JPEG, up to 1 MB. Used on duty PDFs.</p></div><label className="secondary file-label"><Upload size={15} />Choose logo<input type="file" accept="image/png,image/jpeg" onChange={e => void uploadLogo(e.target.files?.[0])} /></label></div>
       </section>}
-      <section className="panel"><div className="panel-head"><div><h3>Security</h3><p className="muted">Change your own sign-in password.</p></div><KeyRound size={19} /></div>
-        <form className="form-stack" onSubmit={savePassword}><label>Current password<input name="current" type="password" required /></label><label>New password<input name="password" type="password" minLength={10} maxLength={128} required /></label><button className="secondary">Change password</button></form>
+      <section className="panel"><div className="panel-head"><div><h3>Account security</h3><p className="muted">Changes require your current password.</p></div><KeyRound size={19} /></div>
+        <form className="form-stack" onSubmit={saveUsername}><label>Username<input name="username" autoComplete="username" defaultValue={me.username} minLength={3} maxLength={40} pattern="[A-Za-z0-9_.-]{3,40}" required /></label><label>Current password<input name="current" type="password" autoComplete="current-password" required /></label><button className="secondary">Change username</button></form>
+        <form className="form-stack" onSubmit={savePassword}><label>Current password<input name="current" type="password" autoComplete="current-password" required /></label><label>New password<input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required /></label><button className="secondary">Change password</button></form>
       </section>
     </div>;
     return <Empty title="Page unavailable" message="This module is not available for your role." />;
