@@ -1,0 +1,70 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { allocations } from '../src/worker/allocations.ts';
+
+const db = new DatabaseSync(':memory:');
+for (const f of readdirSync('migrations').sort()) db.exec(readFileSync('migrations/' + f, 'utf8'));
+const stmt = (sql: string, a: any[] = []): any => ({ bind: (...x: any[]) => stmt(sql, x), run: async () => db.prepare(sql).run(...a),
+  first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }) });
+const env = { DB: { prepare: stmt, batch: async (ops: any[]) => {
+  db.exec('BEGIN'); try { for (const o of ops) await o.run(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } } } };
+db.exec(`INSERT INTO users (id,username,password_hash,role) VALUES ('u','root','x','super_admin');
+  INSERT INTO prefects (id,full_name,grade,class) VALUES ('a','Amaya',12,'A'),('b','Bimali',11,'B');
+  INSERT INTO venues (id,name,min_prefects,max_prefects) VALUES ('v','Gate',1,1),('w','Hall',1,2);`);
+const me = { id: 'u', role: 'duty_editor' };
+const call = async (path: string, body: any = {}, method = 'POST', who = me) => {
+  const r = await allocations(method, '/api/allocations' + path, body, who, env); return { status: r.status, ...(await r.json() as any) }; };
+
+test('preview, apply, manual assign and confirm', async () => {
+  const year = { academic_year: '2027', term: '1' };
+  assert.equal((await call('', year, 'POST', { id: 'u', role: 'visitor' })).status, 403);
+  const { id } = await call('', year);
+  const p = await call(`/${id}/preview`, { mode: 'gaps' });
+  assert.equal(p.proposed.length, 2);
+  assert.equal((await call(`/${id}`, {}, 'GET')).assignments.length, 0);
+  const apply = { mode: 'gaps', version: p.version, proposed: p.proposed };
+  assert.equal((await call(`/${id}/apply`, apply)).status, 200);
+  assert.equal((await call(`/${id}/apply`, apply)).status, 409); // stale
+  const amayaAt = p.proposed.find((x: any) => x.prefectId === 'a').venueId;
+  const other = amayaAt === 'v' ? 'w' : 'v';
+  assert.equal((await call(`/${id}/assign`, { version: 2, venueId: other, add: ['a'] })).status, 409); // no silent move
+  assert.equal((await call(`/${id}/assign`, { version: 2, venueId: amayaAt, remove: ['a'] })).status, 200);
+  assert.equal((await call(`/${id}/assign`, { version: 3, venueId: amayaAt, add: ['a'] })).status, 200);
+  assert.equal((await call(`/${id}/confirm`, { version: 4 })).status, 200);
+  assert.equal((await call(`/${id}/assign`, { version: 5, venueId: 'v', remove: ['a'] })).status, 409);
+  assert.match((db.prepare('SELECT data_json FROM allocation_snapshots').get() as any).data_json, /Amaya/);
+});
+
+test('confirms partial and empty drafts while recording venue vacancies', async () => {
+  const { id } = await call('', { academic_year: '2027', term: '2' });
+  const confirmed = await call(`/${id}/confirm`, { version: 1 });
+  assert.equal(confirmed.status, 200);
+  const saved = db.prepare('SELECT data_json FROM allocation_snapshots WHERE allocation_id=?').get(id) as any;
+  const snapshot = JSON.parse(saved.data_json);
+  assert.equal(snapshot.duties.length, 0);
+  assert.deepEqual(snapshot.unfilled_venues.map((venue: any) => venue.venue), ['Gate', 'Hall']);
+  assert.equal((await call(`/${id}/assign`, { version: 2, venueId: 'v', add: ['a'] })).status, 409);
+});
+
+test('manual assignments can explicitly override a seniority warning', async () => {
+  db.exec(`INSERT INTO prefects (id,full_name,grade,class,active) VALUES ('junior','Junior Prefect',9,'C',1);
+    INSERT INTO venues (id,name,grade,min_prefects,max_prefects) VALUES ('upper','Upper Hall',12,1,1);`);
+  const { id } = await call('', { academic_year: '2027', term: '3' });
+  const request = { version: 1, venueId: 'upper', add: ['junior'] };
+  const denied = await call(`/${id}/assign`, request);
+  assert.equal(denied.status, 409);
+  assert.equal(denied.needsOverride, true);
+  assert.equal((await call(`/${id}/assign`, { ...request, override: true })).status, 200);
+  assert.ok((await call(`/${id}`, {}, 'GET')).issues.some((issue: any) => issue.code === 'seniority'));
+});
+
+test('still blocks confirming unsafe assignments despite allowing vacancies', async () => {
+  db.exec(`INSERT INTO prefects (id,full_name,grade,class,active) VALUES ('inactive','Inactive Prefect',12,'D',0);`);
+  const { id } = await call('', { academic_year: '2028', term: '1' });
+  db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run(id, 'v', 'inactive', 'manual');
+  const result = await call(`/${id}/confirm`, { version: 1 });
+  assert.equal(result.status, 409);
+  assert.ok(result.issues.some((issue: any) => issue.code === 'inactive_prefect'));
+});

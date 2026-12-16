@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { PDFDocument } from 'pdf-lib';
+import { decodePDFRawStream } from 'pdf-lib/cjs/core/streams/decode.js';
+import { exportDutyPdf, uploadLogo } from '../src/worker/pdf.ts';
+
+const db = new DatabaseSync(':memory:');
+for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
+const stmt = (sql: string, args: any[] = []): any => ({
+  bind: (...values: any[]) => stmt(sql, values),
+  run: async () => db.prepare(sql).run(...args),
+  first: async () => db.prepare(sql).get(...args) ?? null,
+  all: async () => ({ results: db.prepare(sql).all(...args) })
+});
+const data = new Map<string, Uint8Array>();
+const env = {
+  DB: { prepare: stmt, batch: async (ops: any[]) => {
+    db.exec('BEGIN');
+    try { for (const op of ops) await op.run(); db.exec('COMMIT'); }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  } },
+  ASSETS: { fetch: async () => new Response(readFileSync('assets/logo.png')) },
+  R2: {
+    put: async (key: string, value: Uint8Array) => data.set(key, value),
+    get: async (key: string) => {
+      const value = data.get(key);
+      return value ? { arrayBuffer: async () => value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) } : null;
+    },
+    delete: async (key: string) => data.delete(key)
+  }
+};
+
+test('logo upload is role-checked and English-only PDF export paginates', async () => {
+  db.exec("INSERT INTO users (id,username,password_hash,role) VALUES ('u','root','x','admin'); INSERT INTO allocations (id,academic_year,term,status,created_by) VALUES ('a','2027','1','confirmed','u')");
+  const image = readFileSync('assets/logo.png');
+  const base64 = Buffer.from(image).toString('base64');
+  assert.equal((await uploadLogo(new Request('https://x.test/api/assets/logo'), { image: `data:image/png;base64,${base64}` }, { id: 'u', role: 'visitor' }, env)).status, 403);
+  assert.equal((await uploadLogo(new Request('https://x.test/api/assets/logo'), { image: `data:image/png;base64,${base64}` }, { id: 'u', role: 'admin' }, env)).status, 200);
+  const duties = Array.from({ length: 60 }, (_, i) => ({
+    venue: `Hall ${i}`, section: i % 2 ? 'Science' : null,
+    name: i === 0 ? 'නිමල් පෙරේරා' : `Prefect ${i}`, grade: i === 0 ? 10 : 12,
+    gender: i === 0 ? 'F' : 'M', class: 'A'
+  }));
+  const snapshot = { academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
+    head_board: [{ name: 'Head Board Member', grade: 13, gender: 'M', position: 'head' }],
+    unfilled_venues: [{ venue: 'Main Gate', section: null, missing: 1 }], duties };
+  db.prepare('INSERT INTO allocation_snapshots (id,allocation_id,data_json,created_by) VALUES (?,?,?,?)')
+    .run('s', 'a', JSON.stringify(snapshot), 'u');
+  const response = await exportDutyPdf('a', { role: 'duty_editor' }, env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /application\/pdf/);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const pdf = await PDFDocument.load(bytes);
+  assert.ok(pdf.getPageCount() >= 2);
+  assert.ok(bytes.length > 10_000);
+  const pdfStreams = pdf.getPages().flatMap(page => {
+    const contents: any = page.node.Contents();
+    const refs = contents && typeof contents.size === 'function'
+      ? Array.from({ length: contents.size() }, (_, i) => contents.get(i))
+      : contents ? [contents] : [];
+    return refs.map((ref: any) => {
+      const stream = ref.objectNumber === undefined ? ref : pdf.context.lookup(ref);
+      return new TextDecoder().decode(decodePDFRawStream(stream as Parameters<typeof decodePDFRawStream>[0]).decode());
+    });
+  }).join('\n');
+  const pdfText = pdfStreams.replace(/<([0-9A-F]+)> Tj/g, (_, hex: string) => Buffer.from(hex, 'hex').toString('ascii'));
+  assert.ok(pdfText.includes('Sujatha Vidyalaya'));
+  assert.ok(pdfText.includes('(G13,M)'));
+  assert.ok(pdfText.includes('(G10,F)'));
+  db.prepare("DELETE FROM assets WHERE id='school_logo'").run();
+  assert.equal((await exportDutyPdf('a', { role: 'duty_editor' }, env)).status, 200);
+  assert.equal((await exportDutyPdf('missing', { role: 'admin' }, env)).status, 409);
+});

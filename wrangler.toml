@@ -1,0 +1,17 @@
+name = "sv-pdms"
+main = "src/worker/index.ts"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "sv-pdms-assets"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sv-pdms"
+database_id = "PASTE_ID_FROM_wrangler_d1_create"
