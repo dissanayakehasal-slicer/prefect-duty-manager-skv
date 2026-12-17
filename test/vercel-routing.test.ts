@@ -18,6 +18,18 @@ test('forwards nested Vercel API routes while preserving query, headers and body
   assert.equal(await forwarded.text(), body);
 });
 
+test('normalizes trailing slashes from optional rewrite splats for allocation routes', async () => {
+  for (const [route, expectedPath] of [
+    ['allocations/draft-id/', '/api/allocations/draft-id'],
+    ['allocations/draft-id/preview/', '/api/allocations/draft-id/preview']
+  ]) {
+    const request = new Request(`https://sv-pdms.vercel.app/api/router?__svpdms_route=${encodeURIComponent(route)}`);
+    const forwarded = await forwardApiRequest(request);
+    assert.ok(forwarded);
+    assert.equal(new URL(forwarded.url).pathname, expectedPath);
+  }
+});
+
 test('rejects invalid rewritten API paths', async () => {
   const request = new Request('https://sv-pdms.vercel.app/api/router?__svpdms_route=..%2Fusers');
   assert.equal(await forwardApiRequest(request), null);

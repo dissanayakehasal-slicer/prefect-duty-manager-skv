@@ -3,7 +3,7 @@ import api from './[...path].ts';
 export async function forwardApiRequest(request: Request): Promise<Request | null> {
   const url = new URL(request.url);
   const routes = url.searchParams.getAll('__svpdms_route');
-  const route = routes[routes.length - 1];
+  const route = routes[routes.length - 1]?.replace(/\/+$/, '');
   const segments = route?.split('/');
   if (!segments?.length || segments.some(segment => !/^[\w.-]+$/.test(segment) || segment === '.' || segment === '..'))
     return null;
