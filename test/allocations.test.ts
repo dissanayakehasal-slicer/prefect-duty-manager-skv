@@ -70,3 +70,36 @@ test('still blocks confirming unsafe assignments despite allowing vacancies', as
   assert.equal(result.status, 409);
   assert.ok(result.issues.some((issue: any) => issue.code === 'inactive_prefect'));
 });
+
+test('PostgreSQL assignment aliases preserve their camel-case names during validation', async () => {
+  const postgresEnv = { DB: {
+    dialect: 'postgres',
+    prepare(sql: string) {
+      return { bind() {
+        return {
+          first: async () => ({ id: 'allocation', status: 'draft', version: 1 }),
+          all: async () => {
+            if (sql === 'SELECT * FROM prefects')
+              return { results: [{ id: 'prefect', full_name: 'Amaya', grade: 12, active: 1 }] };
+            if (sql.startsWith('SELECT v.*'))
+              return { results: [{ id: 'venue', name: 'Gate', active: 1, min_prefects: 1, max_prefects: 1 }] };
+            if (sql.includes('FROM assignments')) {
+              const keys = sql.includes('AS "venueId"')
+                ? { venueId: 'venue', prefectId: 'prefect', source: 'auto' }
+                : { venueid: 'venue', prefectid: 'prefect', source: 'auto' };
+              return { results: [keys] };
+            }
+            return { results: [] };
+          }
+        };
+      } };
+    }
+  } };
+
+  const response = await allocations('GET', '/api/allocations/allocation', {}, me, postgresEnv);
+  const detail: any = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(detail.assignments, [{ venueId: 'venue', prefectId: 'prefect', source: 'auto' }]);
+  assert.ok(!detail.issues.some((issue: any) => issue.code === 'missing_record'));
+});
