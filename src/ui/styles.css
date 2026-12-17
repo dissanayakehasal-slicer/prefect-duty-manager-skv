@@ -122,6 +122,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .full { width: 100%; min-height: 40px; margin-top: 4px; }
 .inline-create { display: flex; align-items: center; gap: 7px; }
 .inline-create input { width: 105px; }
+.inline-create input.allocation-name-input { width: 150px; }
 .table-wrap { width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 9px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 9px; font-weight: 650; white-space: nowrap; }
@@ -154,12 +155,10 @@ tbody tr:hover { background: var(--surface-soft); }
 .allocation-main small { margin-top: 4px; color: var(--muted); font-size: 9px; }
 .allocation-row > svg:last-child { color: var(--muted); }
 .allocation-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.allocation-tabs { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 0 12px; }
 .allocation-edit-form { justify-content: flex-start; }
 .allocation-edit-form > div { flex: 1; }
 .allocation-edit-form input { max-width: 150px; }
-.archived-lists { padding-top: 15px; margin-top: 12px; border-top: 1px solid var(--line); }
-.archived-lists h4 { margin: 0; font-size: 11px; }
-.archived-lists > p { margin: 5px 0 8px; font-size: 9px; }
 .subpanel { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
 .subpanel .notice { margin-bottom: 11px; }
 .subpanel > .primary { margin-top: 10px; }

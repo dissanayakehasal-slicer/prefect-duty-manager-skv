@@ -31,6 +31,7 @@ function makeSnapshot(al: any, school: any[], prefects: any[], venues: any[], as
     return { venue: v.name, section: v.section, minimum: v.min, assigned, missing: Math.max(0, v.min - assigned) };
   }).filter(v => v.missing > 0);
   return {
+    name: al.name ?? null,
     academic_year: al.academic_year,
     term: al.term,
     settings: school,
@@ -44,45 +45,82 @@ function makeSnapshot(al: any, school: any[], prefects: any[], venues: any[], as
 }
 
 export async function allocations(method: string, path: string, body: any, me: any, env: any) {
-  const [, id, action] = /^\/api\/allocations(?:\/([\w-]+)(?:\/(preview|apply|assign|confirm))?)?$/.exec(path) ?? [];
+  const [, id, action] = /^\/api\/allocations(?:\/([\w-]+)(?:\/(preview|apply|assign|confirm|permanent-delete))?)?$/.exec(path) ?? [];
   if (path !== '/api/allocations' && !id) return reply({ error: 'Not found' }, 404);
   if (method !== 'GET' && !['super_admin', 'admin', 'duty_editor'].includes(me.role)) return reply({ error: 'Forbidden' }, 403);
   if (!id) {
     if (method === 'GET') return reply(await all(env, 'SELECT * FROM allocations ORDER BY created_at DESC'));
     const { academic_year: y, term: t } = body;
-    if (method !== 'POST' || [y, t].some(v => typeof v !== 'string' || !v.trim() || v.length > 20)) return reply({ error: 'Academic year and term are required' }, 400);
+    if (method !== 'POST' || [y, t].some(v => typeof v !== 'string' || !v.trim() || v.length > 20)
+      || (body.name !== undefined && body.name !== null
+        && (typeof body.name !== 'string' || body.name.length > 100)))
+      return reply({ error: 'Academic year and term are required; list name must be 100 characters or fewer' }, 400);
+    const name = typeof body.name === 'string' ? body.name.trim() || null : null;
     const newId = crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO allocations (id,academic_year,term,status,created_by) VALUES (?,?,?,'draft',?)").bind(newId, y, t, me.id),
-      env.DB.prepare(HEAD).bind(crypto.randomUUID(), me.id, 'allocations', newId, null, JSON.stringify({ academic_year: y, term: t }))]);
+      env.DB.prepare("INSERT INTO allocations (id,name,academic_year,term,status,created_by) VALUES (?,?,?,?, 'draft',?)").bind(newId, name, y, t, me.id),
+      env.DB.prepare(HEAD).bind(crypto.randomUUID(), me.id, 'allocations', newId, null, JSON.stringify({ name, academic_year: y, term: t }))]);
     return reply({ id: newId }, 201);
   }
   const al = await env.DB.prepare('SELECT * FROM allocations WHERE id=?').bind(id).first();
   if (!al) return reply({ error: 'Not found' }, 404);
   const stale = () => reply({ error: 'Someone else changed this. Reload and try again.' }, 409);
+  if (method === 'DELETE' && action === 'permanent-delete') {
+    if (Object.keys(body).some(key => key !== 'version') || !Number.isSafeInteger(body.version))
+      return reply({ error: 'A valid duty list version is required' }, 400);
+    if (body.version !== al.version) return stale();
+    const auditResult = JSON.stringify({
+      name: al.name ?? null, academic_year: al.academic_year, term: al.term,
+      previous_status: al.status, snapshots_deleted: true
+    });
+    const guardInsert = env.DB.dialect === 'postgres'
+      ? `INSERT INTO allocation_purge_guard (allocation_id)
+        SELECT ? WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=?)
+        ON CONFLICT(allocation_id) DO NOTHING`
+      : `INSERT OR IGNORE INTO allocation_purge_guard (allocation_id)
+        SELECT ? WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=?)`;
+    const results = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO audit_logs (user_id,action,entity,result)
+        SELECT ?,'allocation.permanent_delete',?,?
+        WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=?)`)
+        .bind(me.id, id, auditResult, id, al.version),
+      env.DB.prepare(guardInsert).bind(id, id, al.version),
+      env.DB.prepare(`DELETE FROM assignments WHERE allocation_id=?
+        AND EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=?)`).bind(id, id, al.version),
+      env.DB.prepare(`DELETE FROM allocation_snapshots WHERE allocation_id=?
+        AND EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=?)`).bind(id, id, al.version),
+      env.DB.prepare('DELETE FROM allocations WHERE id=? AND version=?').bind(id, al.version),
+      env.DB.prepare('DELETE FROM allocation_purge_guard WHERE allocation_id=?').bind(id)
+    ]);
+    if (!results?.[4]?.meta?.changes) return stale();
+    return reply({ ok: true, deleted: true });
+  }
   const { prefects, venues, assignments } = await load(env, id);
   if (method === 'GET' && !action) return reply({ ...al, assignments, issues: validate(prefects, venues, assignments) });
   if (method === 'PATCH' && !action) {
     if (al.status !== 'draft')
       return reply({ error: 'Only draft duty list details can be edited; confirmed assignments remain editable' }, 409);
-    if (Object.keys(body).some(key => !['academic_year', 'term', 'version'].includes(key))
+    if (Object.keys(body).some(key => !['name', 'academic_year', 'term', 'version'].includes(key))
       || typeof body.academic_year !== 'string' || !body.academic_year.trim() || body.academic_year.length > 20
       || typeof body.term !== 'string' || !body.term.trim() || body.term.length > 20
+      || (body.name !== undefined && body.name !== null
+        && (typeof body.name !== 'string' || body.name.length > 100))
       || !Number.isSafeInteger(body.version))
       return reply({ error: 'Academic year, term, and a valid version are required' }, 400);
     if (body.version !== al.version) return stale();
-    const updated = { ...al, academic_year: body.academic_year.trim(), term: body.term.trim(), version: al.version + 1 };
+    const name = body.name === undefined ? al.name ?? null : typeof body.name === 'string' ? body.name.trim() || null : null;
+    const updated = { ...al, name, academic_year: body.academic_year.trim(), term: body.term.trim(), version: al.version + 1 };
     const batch = `${id}:metadata:${updated.version}`;
     const log = env.DB.prepare(`INSERT INTO change_events
       (batch_id,user_id,category,table_name,record_id,before_json,after_json)
       SELECT ?,?,'allocation','allocations',?,?,?
       WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=? AND status=?)`)
-      .bind(batch, me.id, id, JSON.stringify({ academic_year: al.academic_year, term: al.term, status: al.status }),
-        JSON.stringify({ academic_year: updated.academic_year, term: updated.term, status: al.status }),
+      .bind(batch, me.id, id, JSON.stringify({ name: al.name ?? null, academic_year: al.academic_year, term: al.term, status: al.status }),
+        JSON.stringify({ name: updated.name, academic_year: updated.academic_year, term: updated.term, status: al.status }),
           id, updated.version, al.status);
-    const ops = [env.DB.prepare(`UPDATE allocations SET academic_year=?,term=?,version=version+1
+    const ops = [env.DB.prepare(`UPDATE allocations SET name=?,academic_year=?,term=?,version=version+1
       WHERE id=? AND version=? AND status IN ('draft','confirmed')`).bind(
-      updated.academic_year, updated.term, id, al.version)];
+      updated.name, updated.academic_year, updated.term, id, al.version)];
     ops.push(log);
     const results = await env.DB.batch(ops);
     if (!results?.[0]?.meta?.changes) return stale();
@@ -103,8 +141,8 @@ export async function allocations(method: string, path: string, body: any, me: a
         (batch_id,user_id,category,table_name,record_id,before_json,after_json)
         SELECT ?,?,'allocation','allocations',?,?,?
         WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=? AND status='archived')`)
-        .bind(batch, me.id, id, JSON.stringify({ academic_year: al.academic_year, term: al.term, status: al.status }),
-          JSON.stringify({ academic_year: al.academic_year, term: al.term, status: 'archived' }), id, version)
+        .bind(batch, me.id, id, JSON.stringify({ name: al.name ?? null, academic_year: al.academic_year, term: al.term, status: al.status }),
+          JSON.stringify({ name: al.name ?? null, academic_year: al.academic_year, term: al.term, status: 'archived' }), id, version)
     ]);
     if (!results?.[0]?.meta?.changes) return stale();
     return reply({ ok: true, archived: true, version });

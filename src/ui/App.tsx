@@ -15,7 +15,7 @@ type Row = Record<string, any>;
 type Section = { id: string; name: string; head?: string | null; co_head?: string | null; head_prefect_id?: string | null; co_head_prefect_id?: string | null };
 type Venue = { id: string; name: string; section_id: string | null; min_prefects: number; max_prefects: number; active: number };
 type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; section_id: string | null; position: string | null; active: number };
-type Allocation = { id: string; academic_year: string; term: string; status: string; version: number };
+type Allocation = { id: string; name: string | null; academic_year: string; term: string; status: string; version: number };
 type Assignment = { venueId: string; prefectId: string; source: string };
 
 class ApiError extends Error {
@@ -58,6 +58,8 @@ const navItems = [
 ] as const;
 const isWriter = (role: Role) => role === 'admin' || role === 'super_admin';
 const canAllocate = (role: Role) => ['super_admin', 'admin', 'duty_editor'].includes(role);
+const allocationLabel = (allocation: Allocation) =>
+  allocation.name?.trim() || `${allocation.academic_year} · Term ${allocation.term}`;
 
 function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   const [username, setUsername] = useState('');
@@ -101,12 +103,13 @@ function App() {
   const [venues, setVenues] = useState<Venue[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [allocations, setAllocations] = useState<Allocation[]>([]);
+  const [allocationListTab, setAllocationListTab] = useState<'active' | 'archived'>('active');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<any>(null);
   const detailRequest = useRef(0);
   const [editingAllocation, setEditingAllocation] = useState(false);
-  const [allocationForm, setAllocationForm] = useState({ academic_year: '', term: '' });
+  const [allocationForm, setAllocationForm] = useState({ name: '', academic_year: '', term: '' });
   const [query, setQuery] = useState('');
   const [modal, setModal] = useState<{ table: string; row?: Row } | null>(null);
   const [form, setForm] = useState<Row>({});
@@ -180,10 +183,11 @@ function App() {
   }, [selectedId, reloadDetail]);
   useEffect(() => {
     if (!selectedId) {
-      const current = allocations.find(allocation => allocation.status !== 'archived');
+      const current = allocations.find(allocation => allocationListTab === 'archived'
+        ? allocation.status === 'archived' : allocation.status !== 'archived');
       if (current) setSelectedId(current.id);
     }
-  }, [allocations, selectedId]);
+  }, [allocations, selectedId, allocationListTab]);
   useEffect(() => { setEditingAllocation(false); }, [selectedId]);
   useEffect(() => {
     const assigned = (detail?.assignments ?? []).filter((x: Assignment) => x.venueId === selectedVenue).map((x: Assignment) => x.prefectId);
@@ -270,9 +274,9 @@ function App() {
     const values = new FormData(event.currentTarget);
     try {
       const result = await api('/allocations', json('POST', {
-        academic_year: values.get('year'), term: values.get('term')
+        name: values.get('name'), academic_year: values.get('year'), term: values.get('term')
       })) as { id: string };
-      setSelectedId(result.id); setPage('Duty Allocation'); await reload(); notify('Draft duty list created');
+      setAllocationListTab('active'); setSelectedId(result.id); setPage('Duty Allocation'); await reload(); notify('Draft duty list created');
     } catch (e) { setError((e as Error).message); }
   };
   const saveAllocationMetadata = async (event: FormEvent<HTMLFormElement>) => {
@@ -294,8 +298,23 @@ function App() {
       setSelectedId('');
       setDetail(null);
       setPreview(null);
+      setAllocationListTab('active');
       await reload();
       notify('Duty list archived');
+    } catch (e) { setError((e as Error).message); }
+  };
+  const permanentlyDeleteAllocation = async () => {
+    if (!detail || !window.confirm(
+      `Permanently delete "${allocationLabel(detail)}"? Its assignments and saved snapshots will be deleted. An immutable audit entry will remain. This cannot be undone.`
+    )) return;
+    try {
+      await api(`/allocations/${selectedId}/permanent-delete`, json('DELETE', { version: detail.version }));
+      setAllocations(current => current.filter(allocation => allocation.id !== selectedId));
+      setSelectedId('');
+      setDetail(null);
+      setPreview(null);
+      await reload();
+      notify('Duty list permanently deleted');
     } catch (e) { setError((e as Error).message); }
   };
   const makePreview = async () => {
@@ -480,7 +499,7 @@ function App() {
         </div>
         <div className="dashboard-grid">
           <section className="panel"><div className="panel-head"><div><h3>Duty readiness</h3><p className="muted">Latest allocation validation</p></div><BadgeCheck size={19} /></div>
-            {activeAllocations.length ? <><label className="compact-label">Duty list<select value={selectedId} onChange={e => setSelectedId(e.target.value)}>{activeAllocations.map(a => <option key={a.id} value={a.id}>{a.academic_year} · Term {a.term} · {a.status}</option>)}</select></label>
+            {activeAllocations.length ? <><label className="compact-label">Duty list<select value={selectedId} onChange={e => setSelectedId(e.target.value)}>{activeAllocations.map(a => <option key={a.id} value={a.id}>{allocationLabel(a)} · {a.status}</option>)}</select></label>
               <div className={`notice ${warnings ? 'notice-warn' : 'notice-ok'}`}><AlertTriangle size={17} />{detail ? `${warnings} critical issue${warnings === 1 ? '' : 's'} in the selected list` : 'Loading validation…'}</div>
             </> : <Empty title="No duty lists yet" message="Create a draft from Duty Allocation when you are ready." />}
           </section>
@@ -561,26 +580,31 @@ function App() {
         || selectedPrefects.some(id => !venueAssignments.some(a => a.prefectId === id));
       return <div className="stack">
         <section className="panel"><div className="panel-head"><div><h3>Duty lists</h3><p className="muted">Create, select and manage allocation drafts.</p></div>
-          {canAllocate(me.role) && <form className="inline-create" onSubmit={createAllocation}><input name="year" required maxLength={20} placeholder="Academic year" defaultValue={settings.academic_year ?? ''} aria-label="Academic year" /><input name="term" required maxLength={20} placeholder="Term" defaultValue={settings.term ?? ''} aria-label="Term" /><button className="primary"><Plus size={15} />New draft</button></form>}
+          {canAllocate(me.role) && <form className="inline-create" onSubmit={createAllocation}><input className="allocation-name-input" name="name" maxLength={100} placeholder="Optional list name" aria-label="Optional list name" /><input name="year" required maxLength={20} placeholder="Academic year" defaultValue={settings.academic_year ?? ''} aria-label="Academic year" /><input name="term" required maxLength={20} placeholder="Term" defaultValue={settings.term ?? ''} aria-label="Term" /><button className="primary"><Plus size={15} />New draft</button></form>}
         </div>
-          <AllocationList rows={allocations.filter(a => a.status !== 'archived')} selected={selectedId} onSelect={setSelectedId} />
-          {allocations.some(a => a.status === 'archived') && <div className="archived-lists">
-            <h4>Archived duty lists</h4>
-            <p className="muted">Archived lists are read-only and remain available for reference.</p>
-            <AllocationList rows={allocations.filter(a => a.status === 'archived')} selected={selectedId} onSelect={setSelectedId} />
-          </div>}
+          <div className="allocation-tabs" role="tablist" aria-label="Duty list status">
+            <button type="button" className={allocationListTab === 'active' ? 'primary' : 'secondary'} role="tab" aria-selected={allocationListTab === 'active'}
+              onClick={() => { setAllocationListTab('active'); setSelectedId(''); }}>Active ({allocations.filter(a => a.status !== 'archived').length})</button>
+            <button type="button" className={allocationListTab === 'archived' ? 'primary' : 'secondary'} role="tab" aria-selected={allocationListTab === 'archived'}
+              onClick={() => { setAllocationListTab('archived'); setSelectedId(''); }}>Archived ({allocations.filter(a => a.status === 'archived').length})</button>
+          </div>
+          <AllocationList rows={allocations.filter(a => allocationListTab === 'archived'
+            ? a.status === 'archived' : a.status !== 'archived')} selected={selectedId} onSelect={setSelectedId}
+            emptyMessage={allocationListTab === 'archived' ? 'Archived duty lists will appear here.' : 'Draft and confirmed lists will appear here.'} />
         </section>
         {selectedId && detail?.id === selectedId && <section className="panel">
           {editingAllocation ? <form className="panel-head allocation-edit-form" onSubmit={saveAllocationMetadata}>
-            <div><h3>Edit duty list</h3><p className="muted">Update its academic year and term.</p></div>
+            <div><h3>Edit duty list</h3><p className="muted">Update its name, academic year and term.</p></div>
+            <input aria-label="Optional list name" maxLength={100} placeholder="Optional list name" value={allocationForm.name} onChange={event => setAllocationForm(current => ({ ...current, name: event.target.value }))} />
             <input aria-label="Academic year" required maxLength={20} value={allocationForm.academic_year} onChange={event => setAllocationForm(current => ({ ...current, academic_year: event.target.value }))} />
             <input aria-label="Term" required maxLength={20} value={allocationForm.term} onChange={event => setAllocationForm(current => ({ ...current, term: event.target.value }))} />
             <button type="button" className="secondary" onClick={() => setEditingAllocation(false)}>Cancel</button>
             <button className="primary"><Check size={15} />Save</button>
-          </form> : <div className="panel-head"><div><h3>{detail.academic_year} · Term {detail.term}</h3><p className="muted">{detail.status} · Version {detail.version}</p></div>
+          </form> : <div className="panel-head"><div><h3>{allocationLabel(detail)}</h3><p className="muted">{detail.academic_year} · Term {detail.term} · {detail.status} · Version {detail.version}</p></div>
             <div className="allocation-actions">
-              {canAllocate(me.role) && detail.status === 'draft' && <button className="secondary" onClick={() => { setAllocationForm({ academic_year: detail.academic_year, term: detail.term }); setEditingAllocation(true); }}><Pencil size={15} />Edit list</button>}
+              {canAllocate(me.role) && detail.status === 'draft' && <button className="secondary" onClick={() => { setAllocationForm({ name: detail.name ?? '', academic_year: detail.academic_year, term: detail.term }); setEditingAllocation(true); }}><Pencil size={15} />Edit list</button>}
               {canAllocate(me.role) && detail.status !== 'archived' && <button className="secondary" onClick={() => void archiveAllocation()}><Trash2 size={15} />Archive</button>}
+              {canAllocate(me.role) && <button className="primary danger" onClick={() => void permanentlyDeleteAllocation()}><Trash2 size={15} />Delete permanently</button>}
               {detail.status === 'draft' && canAllocate(me.role) && <button className="primary" onClick={() => void confirmAllocation()}><Check size={16} />{allocationIssues.length && !confirmBlockers.length ? 'Confirm with issues' : 'Confirm duty list'}</button>}
             </div>
           </div>}
@@ -652,16 +676,21 @@ function App() {
       const removedDuties = [...leftDuties].filter(([key]) => !rightDuties.has(key)).map(([, duty]) => duty);
       const addedDuties = [...rightDuties].filter(([key]) => !leftDuties.has(key)).map(([, duty]) => duty);
       return <div className="stack"><section className="panel"><div className="panel-head"><div><h3>Past duty lists</h3><p className="muted">Confirmed lists use their frozen name, grade and position snapshot.</p></div><SearchInput value={query} onChange={setQuery} /></div>
-          <AllocationList rows={confirmed.filter(a => `${a.academic_year} ${a.term}`.toLowerCase().includes(query.toLowerCase()))} onSelect={id => { setSelectedId(id); switchPage('Duty Allocation'); }} />
-          {confirmed.map(a => snapshots[a.id] && <div className="history-card" key={a.id}><div><strong>{a.academic_year} · Term {a.term}</strong><p className="muted">{summary(snapshots[a.id])}</p></div>
+          <AllocationList rows={confirmed.filter(a => `${a.name ?? ''} ${a.academic_year} ${a.term}`.toLowerCase().includes(query.toLowerCase()))}
+            emptyMessage="Confirmed duty lists will appear here." onSelect={id => {
+            const allocation = allocations.find(item => item.id === id);
+            setAllocationListTab(allocation?.status === 'archived' ? 'archived' : 'active');
+            setSelectedId(id); switchPage('Duty Allocation');
+          }} />
+          {confirmed.map(a => snapshots[a.id] && <div className="history-card" key={a.id}><div><strong>{allocationLabel(a)}</strong><p className="muted">{summary(snapshots[a.id])}</p></div>
             {isWriter(me.role) && <button className="secondary" onClick={() => void download(`/allocations/${a.id}/export.csv`, `duty-list-${a.academic_year}-${a.term}.csv`)}><ArrowDownToLine size={15} />CSV</button>}
             {me.role !== 'visitor' && <button className="secondary" onClick={() => void previewPdf(a.id)}><FileText size={15} />Preview PDF</button>}
             {me.role !== 'visitor' && <button className="secondary" onClick={() => void download(`/allocations/${a.id}/export.pdf`, `duty-list-${a.academic_year}-${a.term}.pdf`)}><ArrowDownToLine size={15} />PDF</button>}
           </div>)}
         </section>
         {confirmed.length > 1 && <section className="panel"><div className="panel-head"><div><h3>Compare snapshots</h3><p className="muted">Compare frozen totals for two confirmed terms.</p></div><ArrowLeftRight size={18} /></div>
-          <div className="compare-select"><select value={compareIds[0]} onChange={e => setCompareIds([e.target.value, compareIds[1]])}><option value="">First list</option>{confirmed.map(a => <option key={a.id} value={a.id}>{a.academic_year} · Term {a.term}</option>)}</select>
-            <ArrowLeftRight size={16} /><select value={compareIds[1]} onChange={e => setCompareIds([compareIds[0], e.target.value])}><option value="">Second list</option>{confirmed.map(a => <option key={a.id} value={a.id}>{a.academic_year} · Term {a.term}</option>)}</select></div>
+          <div className="compare-select"><select value={compareIds[0]} onChange={e => setCompareIds([e.target.value, compareIds[1]])}><option value="">First list</option>{confirmed.map(a => <option key={a.id} value={a.id}>{allocationLabel(a)}</option>)}</select>
+            <ArrowLeftRight size={16} /><select value={compareIds[1]} onChange={e => setCompareIds([compareIds[0], e.target.value])}><option value="">Second list</option>{confirmed.map(a => <option key={a.id} value={a.id}>{allocationLabel(a)}</option>)}</select></div>
           {left && right && <><div className="compare-result"><p>{summary(left)}</p><ChevronRight size={16} /><p>{summary(right)}</p></div>
             <div className="diff-summary"><span className="pill green">{addedDuties.length} added</span><span className="pill amber">{removedDuties.length} removed</span></div>
             {(addedDuties.length > 0 || removedDuties.length > 0) && <div className="preview-change-list duty-diff">
@@ -703,7 +732,7 @@ function App() {
           <button className="secondary" onClick={() => void download(`/export/${table}`, `${table}.csv`)}>CSV</button><button className="secondary" onClick={() => void download(`/export/${table}.xlsx`, `${table}.xlsx`)}>Excel</button>
         </div>)}
         <div className="export-card"><div className="export-icon"><FileText size={19} /></div><div><h4>Duty allocation PDF</h4><p className="muted">Confirmed snapshots only</p></div>
-          <select aria-label="Select confirmed duty list" onChange={e => setSelectedId(e.target.value)} value={selectedId}><option value="">Choose list</option>{allocations.filter(a => a.status === 'confirmed').map(a => <option key={a.id} value={a.id}>{a.academic_year} · Term {a.term}</option>)}</select>
+          <select aria-label="Select confirmed duty list" onChange={e => setSelectedId(e.target.value)} value={selectedId}><option value="">Choose list</option>{allocations.filter(a => a.status === 'confirmed').map(a => <option key={a.id} value={a.id}>{allocationLabel(a)}</option>)}</select>
           <button className="secondary" disabled={!selectedId} onClick={() => void previewPdf(selectedId)}>Preview PDF</button>
           <button className="primary" disabled={!selectedId} onClick={() => void download(`/allocations/${selectedId}/export.pdf`, `duty-list-${selectedId}.pdf`)}>Download PDF</button>
         </div>
@@ -830,10 +859,12 @@ function SearchInput({ value, onChange }: { value: string; onChange: (value: str
 function Empty({ title, message }: { title: string; message: string }) {
   return <div className="empty-state"><div><CircleHelp size={20} /></div><strong>{title}</strong><p>{message}</p></div>;
 }
-function AllocationList({ rows, selected, onSelect }: { rows: Allocation[]; selected?: string; onSelect: (id: string) => void }) {
-  if (!rows.length) return <Empty title="No duty lists" message="Draft and confirmed lists will appear here." />;
-  return <div className="allocation-list">{rows.map(row => <button className={`allocation-row ${selected === row.id ? 'chosen' : ''}`} key={row.id} onClick={() => onSelect(row.id)} aria-label={`Open ${row.academic_year} Term ${row.term} ${row.status} duty list`}>
-    <span className="allocation-icon"><ClipboardList size={17} /></span><span className="allocation-main"><strong>{row.academic_year} · Term {row.term}</strong><small>Version {row.version}</small></span><span className={`pill ${row.status === 'confirmed' ? 'green' : row.status === 'draft' ? 'amber' : 'gray'}`}>{row.status}</span><span className="allocation-open">Open</span><ChevronRight size={16} />
+function AllocationList({ rows, selected, onSelect, emptyMessage }: {
+  rows: Allocation[]; selected?: string; onSelect: (id: string) => void; emptyMessage?: string
+}) {
+  if (!rows.length) return <Empty title="No duty lists" message={emptyMessage ?? 'Draft and confirmed lists will appear here.'} />;
+  return <div className="allocation-list">{rows.map(row => <button className={`allocation-row ${selected === row.id ? 'chosen' : ''}`} key={row.id} onClick={() => onSelect(row.id)} aria-label={`Open ${allocationLabel(row)} ${row.status} duty list`}>
+    <span className="allocation-icon"><ClipboardList size={17} /></span><span className="allocation-main"><strong>{allocationLabel(row)}</strong><small>{row.academic_year} · Term {row.term} · Version {row.version}</small></span><span className={`pill ${row.status === 'confirmed' ? 'green' : row.status === 'draft' ? 'amber' : 'gray'}`}>{row.status}</span><span className="allocation-open">Open</span><ChevronRight size={16} />
   </button>)}</div>;
 }
 function PreviewRows({ rows, prefects, venues }: { rows: Assignment[]; prefects: Prefect[]; venues: Venue[] }) {

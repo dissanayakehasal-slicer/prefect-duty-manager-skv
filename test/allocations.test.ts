@@ -70,8 +70,8 @@ test('confirms partial and empty drafts while recording venue vacancies', async 
 });
 
 test('edits list details with optimistic versions and saves a new confirmed snapshot', async () => {
-  const { id } = await call('', { academic_year: '2028', term: '3' });
-  assert.equal((await call(`/${id}`, { academic_year: '2029', term: '1', version: 1 }, 'PATCH')).status, 200);
+  const { id } = await call('', { name: 'District Meet', academic_year: '2028', term: '3' });
+  assert.equal((await call(`/${id}`, { name: 'Sports Meet', academic_year: '2029', term: '1', version: 1 }, 'PATCH')).status, 200);
   assert.equal((await call(`/${id}`, { academic_year: '2030', term: '1', version: 1 }, 'PATCH')).status, 409);
   assert.equal((await call(`/${id}/confirm`, { version: 2 })).status, 200);
   const allocation = db.prepare('SELECT academic_year,term,version,status FROM allocations WHERE id=?').get(id) as any;
@@ -79,11 +79,13 @@ test('edits list details with optimistic versions and saves a new confirmed snap
   assert.equal(allocation.term, '1');
   assert.equal(allocation.version, 3);
   assert.equal(allocation.status, 'confirmed');
+  assert.equal((await call(`/${id}`, {}, 'GET')).name, 'Sports Meet');
   assert.equal((await call(`/${id}`, { academic_year: '2029', term: '2', version: 3 }, 'PATCH')).status, 409);
   const snapshots = db.prepare('SELECT allocation_version,data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY allocation_version').all(id) as any[];
   assert.deepEqual(snapshots.map(snapshot => snapshot.allocation_version), [3]);
   assert.equal(JSON.parse(snapshots[0].data_json).academic_year, '2029');
   assert.equal(JSON.parse(snapshots[0].data_json).term, '1');
+  assert.equal(JSON.parse(snapshots[0].data_json).name, 'Sports Meet');
 });
 
 test('archives a duty list without deleting assignments or saved snapshots', async () => {
@@ -102,6 +104,25 @@ test('archives a duty list without deleting assignments or saved snapshots', asy
   assert.equal(assignments.n, 1);
   assert.equal(snapshotAfter.n, snapshotBefore.n);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM change_events WHERE record_id=? AND after_json LIKE '%archived%'").get(id) as any).n, 1);
+});
+
+test('permanently deletes a list and snapshots while retaining its audit record', async () => {
+  const { id } = await call('', { name: 'Delete Me', academic_year: '2030', term: '1' });
+  assert.equal((await call(`/${id}/confirm`, { version: 1 })).status, 200);
+  const prefect = db.prepare('SELECT id FROM prefects LIMIT 1').get() as any;
+  db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run(id, 'v', prefect.id, 'manual');
+  assert.throws(() => db.prepare('DELETE FROM allocation_snapshots WHERE allocation_id=?').run(id),
+    /snapshots are permanent outside explicit list deletion/);
+  assert.equal((await call(`/${id}/permanent-delete`, { version: 2 }, 'DELETE', { id: 'visitor', role: 'visitor' })).status, 403);
+  assert.equal((await call(`/${id}/permanent-delete`, { version: 1 }, 'DELETE')).status, 409);
+  assert.equal((await call(`/${id}/permanent-delete`, { version: 2 }, 'DELETE')).status, 200);
+  assert.equal(db.prepare('SELECT 1 FROM allocations WHERE id=?').get(id), undefined);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE allocation_id=?').get(id) as any).n, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM allocation_snapshots WHERE allocation_id=?').get(id) as any).n, 0);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM allocation_purge_guard WHERE allocation_id=?').get(id) as any).n, 0);
+  const audit = db.prepare("SELECT action,result FROM audit_logs WHERE entity=?").get(id) as any;
+  assert.equal(audit.action, 'allocation.permanent_delete');
+  assert.equal(JSON.parse(audit.result).name, 'Delete Me');
 });
 
 test('manual assignments can explicitly override a seniority warning', async () => {

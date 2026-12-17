@@ -49,7 +49,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
     { venue: '7C', section: 'Section 7C', name: 'Prefect Two', grade: 11, gender: 'F' },
     { venue: '7C', section: 'Section 7C', name: 'Prefect One', grade: 12, gender: 'M' }
   );
-  const snapshot = { academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
+  const snapshot = { name: 'Annual Sports Meet', academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
     head_board: [{ name: 'Head Board Member', grade: 13, gender: 'M', position: 'deputy_head' }],
     unfilled_venues: [{ venue: 'Main Gate', section: null, missing: 1 }], duties };
   db.prepare('INSERT INTO allocation_snapshots (id,allocation_id,data_json,created_by) VALUES (?,?,?,?)')
@@ -79,6 +79,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   const pdfText = pdfPages.join('\n');
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('Deputy Head Prefect'));
+  assert.ok(pdfText.includes('Annual Sports Meet'));
   assert.ok(pdfText.includes('(G13,M)'));
   assert.ok(pdfText.includes('(G10,F)'));
   assert.ok(pdfText.includes('1. Prefect One (G12,M)'));

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS venues (
 );
 CREATE TABLE IF NOT EXISTS allocations (
   id TEXT PRIMARY KEY,
+  name TEXT,
   academic_year TEXT NOT NULL,
   term TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('draft','confirmed','archived')),
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS allocation_snapshots (
   created_by TEXT NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
 );
+CREATE TABLE IF NOT EXISTS allocation_purge_guard (allocation_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS history_guard (ok INTEGER NOT NULL CHECK (ok = 1));
 
 CREATE UNIQUE INDEX IF NOT EXISTS one_holder ON prefects(position)
@@ -123,8 +125,20 @@ DROP TRIGGER IF EXISTS audit_no_update ON audit_logs;
 CREATE TRIGGER audit_no_update BEFORE UPDATE OR DELETE ON audit_logs
   FOR EACH ROW EXECUTE FUNCTION prevent_immutable_row_mutations();
 DROP TRIGGER IF EXISTS snapshot_no_update ON allocation_snapshots;
-CREATE TRIGGER snapshot_no_update BEFORE UPDATE OR DELETE ON allocation_snapshots
+CREATE TRIGGER snapshot_no_update BEFORE UPDATE ON allocation_snapshots
   FOR EACH ROW EXECUTE FUNCTION prevent_immutable_row_mutations();
+CREATE OR REPLACE FUNCTION prevent_snapshot_delete_unless_purging() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM allocation_purge_guard WHERE allocation_id=OLD.allocation_id) THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'allocation snapshots are permanent outside explicit list deletion';
+END;
+$$;
+DROP TRIGGER IF EXISTS snapshot_no_delete ON allocation_snapshots;
+CREATE TRIGGER snapshot_no_delete BEFORE DELETE ON allocation_snapshots
+  FOR EACH ROW EXECUTE FUNCTION prevent_snapshot_delete_unless_purging();
 
 INSERT INTO settings (key, value) VALUES ('school_name', 'Sujatha Vidyalaya')
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value

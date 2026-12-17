@@ -45,6 +45,9 @@ Before deploying schema updates to an existing database, apply these files in or
 1. [`schema/migrations/0001_remove_prefect_class_section.sql`](./schema/migrations/0001_remove_prefect_class_section.sql) permanently drops the prefect `class` and old prefect-to-section values.
 2. [`schema/migrations/0002_prefect_sections.sql`](./schema/migrations/0002_prefect_sections.sql) adds an optional prefect-to-section link and section-head/co-head links to prefect records, using the existing ID column types. If legacy section-head name columns exist, a name is linked automatically only when it matches exactly one eligible prefect. Otherwise, select links in the Sections and Prefects screens or populate prefect sections using the Excel `section` column.
 3. [`schema/migrations/0003_allocation_snapshot_versions.sql`](./schema/migrations/0003_allocation_snapshot_versions.sql) adds an ordering version to saved duty snapshots so edits to confirmed lists preserve older snapshots while making the newest export unambiguous.
+4. [`schema/migrations/0004_allocation_names_and_purge_guard.sql`](./schema/migrations/0004_allocation_names_and_purge_guard.sql) adds optional duty-list names and enables audited permanent deletion while keeping ordinary snapshot updates/deletes blocked.
+
+For legacy SQLite/D1 databases, [`migrations/0008_allocation_names_and_purge_guard.sql`](./migrations/0008_allocation_names_and_purge_guard.sql) is the corresponding migration.
 
 The class field remains removed. Section membership is reintroduced as requested for section-aware duty assignment; old prefect-section values removed by migration 0001 cannot be recovered automatically. Venues may still have no section. Existing immutable audit and saved-duty history remains stored.
 
@@ -105,7 +108,7 @@ Also retain the original uploaded logo image separately. A database restore does
 - Self-service username changes with current-password verification; password changes remain separately protected.
 - Prefect, venue, section, and settings management with input validation and append-only change history.
 - Male/Female prefect data without class, with optional section membership; CSV/XLSX import with preview and duplicate checks, export, and downloadable templates. Automatic assignment prioritizes matching-section prefects, then higher grades and male prefects for equal grades. Independent venues remain supported.
-- Draft duty allocations with editable year/term, archive-with-history, tap-to-open list details, manual and automatic assignment previews, and confirmed snapshots. Auto assignment places eligible section heads/co-heads in their own section first, including above venue minimums when capacity is available; it never displaces existing assignments.
+- Named or unnamed duty lists with separate active/archived views, editable draft details, audited permanent deletion, tap-to-open list details, manual and automatic assignment previews, and confirmed snapshots. Permanent deletion removes assignments and saved snapshots but retains an immutable audit record; archiving retains all history. Auto assignment places eligible section heads/co-heads in their own section first, including above venue minimums when capacity is available; it never displaces existing assignments.
 - Full Head Board position titles in the interface and PDF, including “Deputy Head Prefect”.
 - Undo, redo, and rewind previews; searchable saved duty lists and a read-only audit log.
 - Sujatha Vidyalaya branding, bundled logo, optional uploaded logo, English PDF export, responsive interface, and light/dark themes.

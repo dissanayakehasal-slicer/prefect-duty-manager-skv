@@ -24,6 +24,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
   const accent = rgb(0.1, 0.36, 0.34);
   const configuredSchool = clean(snapshot.settings?.find((x: any) => x.key === 'school_name')?.value);
   const schoolName = configuredSchool && configuredSchool.toLowerCase() !== 'school' ? configuredSchool : 'Sujatha Vidyalaya';
+  const listName = clean(snapshot.name);
   const title = 'PREFECT DUTY ALLOCATION LIST';
   const date = new Date().toISOString().slice(0, 10);
   const english = (value: unknown) => clean(value).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -59,12 +60,19 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     if (page === pdf.getPages()[0]) {
       text(title, margin, y, width, 14, ink);
       y -= 17;
-      text(`Academic year: ${clean(snapshot.academic_year)}    Term: ${clean(snapshot.term)}    Date: ${date}`,
-        margin, y, width, 8, muted);
+      if (listName) {
+        text(`List: ${listName}`, margin, y, width, 8, muted);
+        y -= 11;
+      }
+      text(`Academic year: ${clean(snapshot.academic_year)}    Term: ${clean(snapshot.term)}    Date: ${date}`, margin, y, width, 8, muted);
       y -= 15;
     } else {
       text(title, margin, y, width, 9, muted);
       y -= 13;
+      if (listName) {
+        text(`List: ${listName}`, margin, y, width, 8, muted);
+        y -= 11;
+      }
     }
     page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.7, color: accent });
     y -= 12;
@@ -110,7 +118,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
 
   const headBoard = snapshot.head_board ?? [];
   const headBoardHeight = 19 + headBoard.length * 15;
-  const headerHeight = 74;
+  const headerHeight = listName ? 85 : 74;
   const footerReserve = 64;
   const contentHeight = pageSize[1] - margin * 2 - headerHeight - footerReserve;
   const pageHeightFor = (height: number) =>
