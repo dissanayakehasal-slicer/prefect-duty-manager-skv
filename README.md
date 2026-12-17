@@ -105,7 +105,8 @@ Also retain the original uploaded logo image separately. A database restore does
 - Self-service username changes with current-password verification; password changes remain separately protected.
 - Prefect, venue, section, and settings management with input validation and append-only change history.
 - Male/Female prefect data without class, with optional section membership; CSV/XLSX import with preview and duplicate checks, export, and downloadable templates. Automatic assignment prioritizes matching-section prefects, then higher grades and male prefects for equal grades. Independent venues remain supported.
-- Draft duty allocations, manual and automatic assignment previews, Auto Fill Gaps, validation, confirmed snapshots, and PDF/CSV export.
+- Draft duty allocations with editable year/term, archive-with-history, tap-to-open list details, manual and automatic assignment previews, and confirmed snapshots. Auto assignment places eligible section heads/co-heads in their own section first, including above venue minimums when capacity is available; it never displaces existing assignments.
+- Full Head Board position titles in the interface and PDF, including “Deputy Head Prefect”.
 - Undo, redo, and rewind previews; searchable saved duty lists and a read-only audit log.
 - Sujatha Vidyalaya branding, bundled logo, optional uploaded logo, English PDF export, responsive interface, and light/dark themes.
 

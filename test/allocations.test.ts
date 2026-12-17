@@ -6,10 +6,19 @@ import { allocations } from '../src/worker/allocations.ts';
 
 const db = new DatabaseSync(':memory:');
 for (const f of readdirSync('migrations').sort()) db.exec(readFileSync('migrations/' + f, 'utf8'));
-const stmt = (sql: string, a: any[] = []): any => ({ bind: (...x: any[]) => stmt(sql, x), run: async () => db.prepare(sql).run(...a),
+const stmt = (sql: string, a: any[] = []): any => ({ bind: (...x: any[]) => stmt(sql, x), run: async () => {
+  const result = db.prepare(sql).run(...a);
+  return { meta: { changes: result.changes } };
+},
   first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }) });
 const env = { DB: { prepare: stmt, batch: async (ops: any[]) => {
-  db.exec('BEGIN'); try { for (const o of ops) await o.run(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } } } };
+  db.exec('BEGIN'); try {
+    const results = [];
+    for (const o of ops) results.push(await o.run());
+    db.exec('COMMIT');
+    return results;
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+} } };
 db.exec(`INSERT INTO users (id,username,password_hash,role) VALUES ('u','root','x','super_admin');
   INSERT INTO prefects (id,full_name,grade) VALUES ('a','Amaya',12),('b','Bimali',11);
   INSERT INTO venues (id,name,min_prefects,max_prefects) VALUES ('v','Gate',1,1),('w','Hall',1,2);`);
@@ -60,6 +69,41 @@ test('confirms partial and empty drafts while recording venue vacancies', async 
   assert.equal(current.version, 3);
 });
 
+test('edits list details with optimistic versions and saves a new confirmed snapshot', async () => {
+  const { id } = await call('', { academic_year: '2028', term: '3' });
+  assert.equal((await call(`/${id}`, { academic_year: '2029', term: '1', version: 1 }, 'PATCH')).status, 200);
+  assert.equal((await call(`/${id}`, { academic_year: '2030', term: '1', version: 1 }, 'PATCH')).status, 409);
+  assert.equal((await call(`/${id}/confirm`, { version: 2 })).status, 200);
+  const allocation = db.prepare('SELECT academic_year,term,version,status FROM allocations WHERE id=?').get(id) as any;
+  assert.equal(allocation.academic_year, '2029');
+  assert.equal(allocation.term, '1');
+  assert.equal(allocation.version, 3);
+  assert.equal(allocation.status, 'confirmed');
+  assert.equal((await call(`/${id}`, { academic_year: '2029', term: '2', version: 3 }, 'PATCH')).status, 409);
+  const snapshots = db.prepare('SELECT allocation_version,data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY allocation_version').all(id) as any[];
+  assert.deepEqual(snapshots.map(snapshot => snapshot.allocation_version), [3]);
+  assert.equal(JSON.parse(snapshots[0].data_json).academic_year, '2029');
+  assert.equal(JSON.parse(snapshots[0].data_json).term, '1');
+});
+
+test('archives a duty list without deleting assignments or saved snapshots', async () => {
+  const { id } = await call('', { academic_year: '2029', term: '1' });
+  assert.equal((await call(`/${id}/confirm`, { version: 1 })).status, 200);
+  const assignment = db.prepare('SELECT id FROM prefects LIMIT 1').get() as any;
+  db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run(id, 'v', assignment.id, 'manual');
+  const snapshotBefore = db.prepare('SELECT COUNT(*) AS n FROM allocation_snapshots WHERE allocation_id=?').get(id) as any;
+  assert.equal((await call(`/${id}`, { version: 2 }, 'DELETE')).status, 200);
+  assert.equal((await call(`/${id}`, { version: 2 }, 'DELETE')).status, 409);
+  const archived = db.prepare('SELECT status,version FROM allocations WHERE id=?').get(id) as any;
+  const assignments = db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE allocation_id=?').get(id) as any;
+  const snapshotAfter = db.prepare('SELECT COUNT(*) AS n FROM allocation_snapshots WHERE allocation_id=?').get(id) as any;
+  assert.equal(archived.status, 'archived');
+  assert.equal(archived.version, 3);
+  assert.equal(assignments.n, 1);
+  assert.equal(snapshotAfter.n, snapshotBefore.n);
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM change_events WHERE record_id=? AND after_json LIKE '%archived%'").get(id) as any).n, 1);
+});
+
 test('manual assignments can explicitly override a seniority warning', async () => {
   db.exec(`INSERT INTO prefects (id,full_name,grade,active) VALUES ('junior','Junior Prefect',9,1);
     INSERT INTO venues (id,name,grade,min_prefects,max_prefects) VALUES ('upper','Upper Hall',12,1,1);`);
@@ -74,15 +118,19 @@ test('manual assignments can explicitly override a seniority warning', async () 
 
 test('auto preview prioritizes a linked section head in their own section', async () => {
   db.exec(`INSERT INTO sections (id,name) VALUES ('leader-section','Leader section');
-    INSERT INTO prefects (id,full_name,grade,section_id) VALUES
-      ('section-member','Senior member',13,'leader-section'),
-      ('section-lead','Section head',11,'leader-section');
-    UPDATE sections SET head_prefect_id='section-lead' WHERE id='leader-section';
+    INSERT INTO prefects (id,full_name,grade) VALUES
+      ('section-member','Senior member',13),
+      ('section-lead','Section head',11),
+      ('section-co-lead','Section co-head',10);
+    UPDATE sections SET head_prefect_id='section-lead',co_head_prefect_id='section-co-lead' WHERE id='leader-section';
     INSERT INTO venues (id,name,section_id,grade,min_prefects,max_prefects)
-      VALUES ('leader-venue','Leader venue','leader-section',6,1,1);`);
+      VALUES ('leader-venue','Leader venue','leader-section',6,1,2);`);
   const { id } = await call('', { academic_year: '2028', term: '2' });
   const preview = await call(`/${id}/preview`, { mode: 'gaps' });
   assert.equal(preview.proposed.find((assignment: any) => assignment.venueId === 'leader-venue')?.prefectId, 'section-lead');
+  assert.deepEqual(preview.proposed.filter((assignment: any) => assignment.venueId === 'leader-venue')
+    .map((assignment: any) => assignment.prefectId).sort(), ['section-co-lead', 'section-lead']);
+  assert.deepEqual(preview.unassignedSectionHeads, []);
 });
 
 test('still blocks confirming unsafe assignments despite allowing vacancies', async () => {

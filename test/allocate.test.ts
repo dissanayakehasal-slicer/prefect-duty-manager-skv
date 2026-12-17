@@ -42,6 +42,27 @@ test('prioritizes an eligible section head for a venue in their section', () => 
   ], [venue], [], 'gaps');
   assert.deepEqual(pairs(result), ['science-hall:section-head']);
 });
+test('gaps assigns both section leaders beyond a met minimum without displacing anyone', () => {
+  const venue = { ...v('science-hall', 6, 1, 3), sectionId: 'science' };
+  const existing = [{ venueId: venue.id, prefectId: 'member', source: 'manual' as const }];
+  const result = allocate([
+    p('member', 13, { sectionId: 'science' }),
+    p('head', 12, { sectionId: 'science', sectionHead: true }),
+    p('co-head', 11, { sectionId: 'science', sectionHead: true })
+  ], [venue], existing, 'gaps');
+  assert.deepEqual(pairs(result), ['science-hall:co-head', 'science-hall:head']);
+  assert.deepEqual(result.unassignedSectionHeads, []);
+});
+test('gaps does not displace assignments when leaders have no remaining section capacity', () => {
+  const venue = { ...v('science-hall', 6, 1, 1), sectionId: 'science' };
+  const existing = [{ venueId: venue.id, prefectId: 'member', source: 'manual' as const }];
+  const result = allocate([
+    p('member', 13, { sectionId: 'science' }),
+    p('head', 12, { sectionId: 'science', sectionHead: true })
+  ], [venue], existing, 'gaps');
+  assert.deepEqual(result.proposed, []);
+  assert.deepEqual(result.unassignedSectionHeads, ['head']);
+});
 test('manual violations are reported', () => {
   const codes = validate([p('a', 8), p('b', 11)], [v('9C', 9, 1, 1)],
     [{ venueId: '9C', prefectId: 'a', source: 'manual' }, { venueId: '9C', prefectId: 'b', source: 'manual' }]).map(i => i.code);

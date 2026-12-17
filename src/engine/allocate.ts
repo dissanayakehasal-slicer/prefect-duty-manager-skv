@@ -10,7 +10,8 @@ export const eligible = (p: Prefect, v: Venue, top: number) =>
   v.grade === null || p.grade > v.grade || (p.grade === top && v.grade === top);
 
 /** Returns ONLY proposed additions; existing assignments are never changed.
- *  'gaps' fills up to each minimum. 'full' then spreads spare prefects up to each maximum. */
+ *  Both modes first place eligible section heads/co-heads in their own section when capacity allows.
+ *  'gaps' then fills each minimum. 'full' also spreads spare prefects up to each maximum. */
 export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignment[], mode: 'full' | 'gaps') {
   const top = highestGrade(prefects);
   const used = new Set(existing.map(a => a.prefectId));
@@ -38,6 +39,20 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
     proposed.push({ venueId: v.id, prefectId: p.id, source: 'auto' });
     count.set(v.id, count.get(v.id)! + 1);
   };
+
+  const leaders = pool.filter(p => p.sectionHead === true && p.sectionId != null)
+    .sort((a, b) => b.grade - a.grade || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  for (const leader of leaders) {
+    const prefectIndex = pool.findIndex(p => p.id === leader.id);
+    const venue = open.filter(v => v.sectionId === leader.sectionId
+      && count.get(v.id)! < v.max && eligible(leader, v, top))
+      .sort((a, b) =>
+        Number(count.get(a.id)! >= a.min) - Number(count.get(b.id)! >= b.min)
+        || count.get(a.id)! / a.max - count.get(b.id)! / b.max
+        || a.name.localeCompare(b.name)
+        || a.id.localeCompare(b.id))[0];
+    if (prefectIndex >= 0 && venue) place(prefectIndex, venue);
+  }
 
   // Most restrictive venue first: fills the largest possible number of minimum places.
   for (const v of open) {
@@ -68,7 +83,12 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
     }
   }
   const vacancies = open.map(v => ({ venueId: v.id, missing: Math.max(0, v.min - count.get(v.id)!) })).filter(x => x.missing);
-  return { proposed, vacancies, unassigned: pool.map(p => p.id) };
+  const assigned = new Map([...existing, ...proposed].map(a => [a.prefectId, a.venueId]));
+  const unassignedSectionHeads = prefects.filter(p => p.active && !p.position && p.sectionHead === true
+    && p.sectionId != null
+    && !open.some(v => v.sectionId === p.sectionId && assigned.get(p.id) === v.id))
+    .map(p => p.id);
+  return { proposed, vacancies, unassigned: pool.map(p => p.id), unassignedSectionHeads };
 }
 
 export function validate(prefects: Prefect[], venues: Venue[], assignments: Assignment[]): Issue[] {
@@ -87,6 +107,8 @@ export function validate(prefects: Prefect[], venues: Venue[], assignments: Assi
     if (p.position) add('critical', 'leadership', `${p.name} is a Head Board member`, 'Remove from ordinary duty', ref);
     if (!v.active) add('warning', 'inactive_venue', `${v.name} is inactive`, 'Remove the assignment', ref);
     if (!eligible(p, v, top)) add('warning', 'seniority', `${p.name} (Grade ${p.grade}) is on ${v.name}`, 'Assign a more senior prefect', ref);
+    if (p.sectionHead && p.sectionId && p.sectionId !== v.sectionId)
+      add('warning', 'section_leader', `${p.name} is assigned outside their section`, 'Reassign to a venue in their section', ref);
   }
   for (const v of venues.filter(v => v.active)) {
     const n = assignments.filter(a => a.venueId === v.id).length, ref = { venueId: v.id };

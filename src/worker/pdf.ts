@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib';
 import { reply } from './data.ts';
+import { formatPosition } from '../shared/position.ts';
 
 const isAllowed = (role: string) => ['super_admin', 'admin', 'duty_editor'].includes(role);
 const keyOf = (entry: any) => `${entry.section || ''}\u0000${entry.venue}`;
@@ -89,7 +90,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
   sectionHeader('HEAD BOARD');
   for (const member of snapshot.head_board ?? [])
     row(`${clean(member.name)} (G${clean(member.grade)}${member.gender ? `,${member.gender}` : ''})`,
-      clean(member.position).replace(/_/g, ' '), 'head');
+      formatPosition(member.position), 'head');
 
   const grouped = new Map<string, any[]>();
   for (const duty of snapshot.duties ?? []) {

@@ -6,11 +6,17 @@ const HEAD = `INSERT INTO change_events (batch_id,user_id,category,table_name,re
 
 async function load(env: any, id: string) {
   const people = await all(env, 'SELECT * FROM prefects');
-  const leaders = await all(env, 'SELECT head_prefect_id,co_head_prefect_id FROM sections');
-  const leadIds = new Set(leaders.flatMap(section => [section.head_prefect_id, section.co_head_prefect_id].filter(Boolean)));
+  const leaders = await all(env, 'SELECT id,head_prefect_id,co_head_prefect_id FROM sections');
+  const leaderSections = new Map<string, string>();
+  for (const section of leaders) {
+    for (const prefectId of [section.head_prefect_id, section.co_head_prefect_id]) {
+      if (prefectId) leaderSections.set(prefectId, section.id);
+    }
+  }
   const places = await all(env, 'SELECT v.*, s.name AS section FROM venues v LEFT JOIN sections s ON s.id=v.section_id');
   const prefects = people.map(p => ({
-    ...p, name: p.full_name, sectionId: p.section_id, active: !!p.active, sectionHead: leadIds.has(p.id)
+    ...p, name: p.full_name, sectionId: leaderSections.get(p.id) ?? p.section_id,
+    active: !!p.active, sectionHead: leaderSections.has(p.id)
   }));
   const venues = places.map(v => ({ ...v, sectionId: v.section_id, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
   const assignments: Assignment[] = await all(env,
@@ -53,14 +59,61 @@ export async function allocations(method: string, path: string, body: any, me: a
   }
   const al = await env.DB.prepare('SELECT * FROM allocations WHERE id=?').bind(id).first();
   if (!al) return reply({ error: 'Not found' }, 404);
+  const stale = () => reply({ error: 'Someone else changed this. Reload and try again.' }, 409);
   const { prefects, venues, assignments } = await load(env, id);
   if (method === 'GET' && !action) return reply({ ...al, assignments, issues: validate(prefects, venues, assignments) });
+  if (method === 'PATCH' && !action) {
+    if (al.status !== 'draft')
+      return reply({ error: 'Only draft duty list details can be edited; confirmed assignments remain editable' }, 409);
+    if (Object.keys(body).some(key => !['academic_year', 'term', 'version'].includes(key))
+      || typeof body.academic_year !== 'string' || !body.academic_year.trim() || body.academic_year.length > 20
+      || typeof body.term !== 'string' || !body.term.trim() || body.term.length > 20
+      || !Number.isSafeInteger(body.version))
+      return reply({ error: 'Academic year, term, and a valid version are required' }, 400);
+    if (body.version !== al.version) return stale();
+    const updated = { ...al, academic_year: body.academic_year.trim(), term: body.term.trim(), version: al.version + 1 };
+    const batch = `${id}:metadata:${updated.version}`;
+    const log = env.DB.prepare(`INSERT INTO change_events
+      (batch_id,user_id,category,table_name,record_id,before_json,after_json)
+      SELECT ?,?,'allocation','allocations',?,?,?
+      WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=? AND status=?)`)
+      .bind(batch, me.id, id, JSON.stringify({ academic_year: al.academic_year, term: al.term, status: al.status }),
+        JSON.stringify({ academic_year: updated.academic_year, term: updated.term, status: al.status }),
+          id, updated.version, al.status);
+    const ops = [env.DB.prepare(`UPDATE allocations SET academic_year=?,term=?,version=version+1
+      WHERE id=? AND version=? AND status IN ('draft','confirmed')`).bind(
+      updated.academic_year, updated.term, id, al.version)];
+    ops.push(log);
+    const results = await env.DB.batch(ops);
+    if (!results?.[0]?.meta?.changes) return stale();
+    return reply({ ok: true, version: updated.version });
+  }
+  if (method === 'DELETE' && !action) {
+    if (!['draft', 'confirmed'].includes(al.status))
+      return reply({ error: 'This duty list is already archived' }, 409);
+    if (Object.keys(body).some(key => key !== 'version') || !Number.isSafeInteger(body.version))
+      return reply({ error: 'A valid duty list version is required' }, 400);
+    if (body.version !== al.version) return stale();
+    const version = al.version + 1;
+    const batch = `${id}:archive:${version}`;
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE allocations SET status='archived',version=version+1
+        WHERE id=? AND version=? AND status IN ('draft','confirmed')`).bind(id, al.version),
+      env.DB.prepare(`INSERT INTO change_events
+        (batch_id,user_id,category,table_name,record_id,before_json,after_json)
+        SELECT ?,?,'allocation','allocations',?,?,?
+        WHERE EXISTS (SELECT 1 FROM allocations WHERE id=? AND version=? AND status='archived')`)
+        .bind(batch, me.id, id, JSON.stringify({ academic_year: al.academic_year, term: al.term, status: al.status }),
+          JSON.stringify({ academic_year: al.academic_year, term: al.term, status: 'archived' }), id, version)
+    ]);
+    if (!results?.[0]?.meta?.changes) return stale();
+    return reply({ ok: true, archived: true, version });
+  }
   if (method !== 'POST' || !action) return reply({ error: 'Not found' }, 404);
   if (!['draft', 'confirmed'].includes(al.status))
     return reply({ error: 'This duty list cannot be changed in its current state' }, 409);
   if (action === 'confirm' && al.status !== 'draft')
     return reply({ error: 'This duty list is already confirmed' }, 409);
-  const stale = () => reply({ error: 'Someone else changed this. Reload and preview again.' }, 409);
 
   if (action === 'preview' || action === 'apply') {
     if (!['full', 'gaps'].includes(body.mode)) return reply({ error: 'Mode must be full or gaps' }, 400);

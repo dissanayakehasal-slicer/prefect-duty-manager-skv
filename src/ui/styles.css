@@ -146,12 +146,20 @@ tbody tr:hover { background: var(--surface-soft); }
 .allocation-row { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px 5px; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; }
 .allocation-row:last-child { border-bottom: 0; }
 .allocation-row:hover, .allocation-row.chosen { background: var(--surface-soft); }
+.allocation-open { color: var(--accent); font-size: 9px; font-weight: 650; }
 .allocation-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 9px; color: var(--accent); background: var(--accent-soft); }
 .allocation-main { flex: 1; }
 .allocation-main strong, .allocation-main small { display: block; }
 .allocation-main strong { font-size: 10px; }
 .allocation-main small { margin-top: 4px; color: var(--muted); font-size: 9px; }
 .allocation-row > svg:last-child { color: var(--muted); }
+.allocation-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.allocation-edit-form { justify-content: flex-start; }
+.allocation-edit-form > div { flex: 1; }
+.allocation-edit-form input { max-width: 150px; }
+.archived-lists { padding-top: 15px; margin-top: 12px; border-top: 1px solid var(--line); }
+.archived-lists h4 { margin: 0; font-size: 11px; }
+.archived-lists > p { margin: 5px 0 8px; font-size: 9px; }
 .subpanel { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
 .subpanel .notice { margin-bottom: 11px; }
 .subpanel > .primary { margin-top: 10px; }
@@ -271,6 +279,8 @@ input[type=checkbox] { width: 14px; height: 14px; }
   .panel { padding: 15px; margin-bottom: 12px; }
   .panel-head { align-items: flex-start; flex-wrap: wrap; }
   .panel-head > .toolbar { width: 100%; justify-content: space-between; }
+  .allocation-actions { width: 100%; }
+  .allocation-edit-form input { flex: 1; min-width: 100px; }
   .search-box { flex: 1; }
   .inline-create { width: 100%; flex-wrap: wrap; }
   .inline-create input { flex: 1; min-width: 88px; }
