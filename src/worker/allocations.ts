@@ -6,18 +6,23 @@ const HEAD = `INSERT INTO change_events (batch_id,user_id,category,table_name,re
 
 async function load(env: any, id: string) {
   const people = await all(env, 'SELECT * FROM prefects');
-  const leaders = await all(env, 'SELECT id,head_prefect_id,co_head_prefect_id FROM sections');
-  const leaderSections = new Map<string, string>();
+  const leaders = await all(env, 'SELECT id,name,head_prefect_id,co_head_prefect_id FROM sections');
+  const leaderSections = new Map<string, { id: string; name: string; role: string }>();
   for (const section of leaders) {
-    for (const prefectId of [section.head_prefect_id, section.co_head_prefect_id]) {
-      if (prefectId) leaderSections.set(prefectId, section.id);
-    }
+    if (section.head_prefect_id && !leaderSections.has(section.head_prefect_id))
+      leaderSections.set(section.head_prefect_id, { id: section.id, name: section.name, role: 'Section Head' });
+    if (section.co_head_prefect_id && !leaderSections.has(section.co_head_prefect_id))
+      leaderSections.set(section.co_head_prefect_id, { id: section.id, name: section.name, role: 'Section Co-head' });
   }
   const places = await all(env, 'SELECT v.*, s.name AS section FROM venues v LEFT JOIN sections s ON s.id=v.section_id');
-  const prefects = people.map(p => ({
-    ...p, name: p.full_name, sectionId: leaderSections.get(p.id) ?? p.section_id,
-    active: !!p.active, sectionHead: leaderSections.has(p.id)
-  }));
+  const prefects = people.map(p => {
+    const leader = leaderSections.get(p.id);
+    return {
+      ...p, name: p.full_name, sectionId: leader?.id ?? p.section_id,
+      sectionName: leader?.name ?? null, sectionLeaderRole: leader?.role ?? null,
+      active: !!p.active, sectionHead: Boolean(leader)
+    };
+  });
   const venues = places.map(v => ({ ...v, sectionId: v.section_id, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
   const assignments: Assignment[] = await all(env,
     'SELECT venue_id AS "venueId", prefect_id AS "prefectId", source FROM assignments WHERE allocation_id=? ORDER BY venue_id, prefect_id', id);
@@ -36,6 +41,9 @@ function makeSnapshot(al: any, school: any[], prefects: any[], venues: any[], as
     term: al.term,
     settings: school,
     head_board: prefects.filter(p => p.position && p.active).map(pick),
+    section_leaders: prefects.filter(p => p.sectionHead && p.active).map(p => ({
+      ...pick(p), section: p.sectionName, role: p.sectionLeaderRole
+    })),
     unfilled_venues,
     duties: assignments.map(a => {
       const v = venues.find(x => x.id === a.venueId)!;
@@ -173,6 +181,7 @@ export async function allocations(method: string, path: string, body: any, me: a
     const rest = assignments.filter(a => !remove.includes(a));
     for (const pid of ids(body.add)) {
       const p = prefects.find(x => x.id === pid);
+      if (p?.sectionHead) return reply({ error: 'Section Heads and Co-heads are recorded separately and cannot be assigned to duty venues' }, 400);
       if (!p || !p.active || p.position || !venue.active) return reply({ error: 'Inactive records and Head Board members cannot be assigned' }, 400);
       if (rest.some(a => a.prefectId === pid)) return reply({ error: `${p.name} already has a duty. Remove it first.` }, 409);
       if (!eligible(p, venue, highestGrade(prefects)) && body.override !== true) return reply({ error: `${p.name} is not senior enough`, needsOverride: true }, 409);
@@ -181,7 +190,7 @@ export async function allocations(method: string, path: string, body: any, me: a
     if (add.length && rest.filter(a => a.venueId === venue.id).length + add.length > venue.max) return reply({ error: 'Over capacity' }, 409);
     if (!add.length && !remove.length) return reply({ error: 'Nothing to change' }, 400);
   } else {
-    const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'overstaffed', 'duplicate']);
+    const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'section_leader', 'overstaffed', 'duplicate']);
     const blocking = validate(prefects, venues, assignments).filter(i => blockingCodes.has(i.code));
     if (blocking.length) return reply({ error: 'Resolve assignment conflicts before confirming', issues: blocking }, 409);
     const school = await all(env, 'SELECT * FROM settings');

@@ -48,6 +48,11 @@ export async function writeData(method: string, path: string, body: any, me: { i
         const prefect = await env.DB.prepare('SELECT section_id,position,active FROM prefects WHERE id=?').bind(row[field]).first();
         if (!prefect || prefect.section_id !== rowId || !prefect.active || prefect.position)
           return reply({ error: 'Section heads must be active prefects assigned to this section' }, 400);
+        const alreadyLinked = current?.head_prefect_id === row[field] || current?.co_head_prefect_id === row[field];
+        if (!alreadyLinked && await env.DB.prepare(`SELECT 1 FROM assignments a
+          JOIN allocations al ON al.id=a.allocation_id
+          WHERE a.prefect_id=? AND al.status IN ('draft','confirmed') LIMIT 1`).bind(row[field]).first())
+          return reply({ error: 'Remove this prefect from active duty-list assignments before making them a Section Head or Co-head' }, 409);
       }
     }
     if (table === 'prefects' && (current?.section_id !== row.section_id || !row.active || row.position)) {

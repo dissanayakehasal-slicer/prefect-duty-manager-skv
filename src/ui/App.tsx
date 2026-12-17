@@ -354,7 +354,7 @@ function App() {
   };
   const confirmAllocation = async () => {
     if (!detail) return;
-    const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'overstaffed', 'duplicate']);
+    const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'section_leader', 'overstaffed', 'duplicate']);
     const blockers = (detail.issues as Row[]).filter(issue => blockingCodes.has(issue.code));
     if (blockers.length) {
       setError(`Resolve assignment conflicts before confirming: ${blockers.map(issue => issue.message).join('; ')}`);
@@ -548,12 +548,18 @@ function App() {
       </section>;
     }
     if (['Duty Allocation', 'Automatic Assignment', 'Validation Centre'].includes(page)) {
-      const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'overstaffed', 'duplicate']);
+      const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'section_leader', 'overstaffed', 'duplicate']);
       const confirmBlockers = allocationIssues.filter((issue: Row) => blockingCodes.has(issue.code));
       const leaderSectionIds = new Map<string, string>();
+      const leaderRoles = new Map<string, string>();
       for (const section of sections) {
-        for (const id of [section.head_prefect_id, section.co_head_prefect_id]) {
-          if (id) leaderSectionIds.set(id, section.id);
+        if (section.head_prefect_id) {
+          leaderSectionIds.set(section.head_prefect_id, section.id);
+          leaderRoles.set(section.head_prefect_id, 'Section Head');
+        }
+        if (section.co_head_prefect_id && !leaderRoles.has(section.co_head_prefect_id)) {
+          leaderSectionIds.set(section.co_head_prefect_id, section.id);
+          leaderRoles.set(section.co_head_prefect_id, 'Section Co-head');
         }
       }
       const venueLoads = venues.filter(v => v.active).map(venue => ({
@@ -561,9 +567,12 @@ function App() {
         assigned: (detail?.assignments as Assignment[] ?? []).filter(a => a.venueId === venue.id).length
       }));
       const venuesNeedingPrefects = venueLoads.filter(({ venue, assigned }) => assigned === 0 || assigned < venue.min_prefects);
-      const manualCandidates = selectedVenue ? prefects.filter(p =>
-        (p.active || (detail?.assignments as Assignment[] ?? []).some(a => a.prefectId === p.id && a.venueId === selectedVenue))
-        && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase()))
+      const manualCandidates = selectedVenue ? prefects.filter(p => {
+        const alreadyAtVenue = (detail?.assignments as Assignment[] ?? []).some(a => a.prefectId === p.id && a.venueId === selectedVenue);
+        return (!leaderSectionIds.has(p.id) || alreadyAtVenue)
+          && (p.active || alreadyAtVenue)
+          && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase());
+      })
         .sort((a, b) => {
           const sectionId = venues.find(venue => venue.id === selectedVenue)?.section_id;
           const aSection = leaderSectionIds.get(a.id) ?? a.section_id;
@@ -614,7 +623,7 @@ function App() {
             <div className="toolbar"><label className="compact-label">Assignment mode<select value={autoMode} onChange={e => { setAutoMode(e.target.value as 'full' | 'gaps'); setPreview(null); }}><option value="full">Automatic assignment</option><option value="gaps">Auto Fill Gaps</option></select></label>
               <button className="primary" disabled={!canAllocate(me.role) || detail.status === 'archived'} onClick={() => void makePreview()}>Preview assignment</button></div>
             {preview && <><div className="notice notice-info">Preview: {preview.proposed.length} proposed assignments, {preview.vacancies.length} vacancies. No changes are saved yet.</div>
-              {!!preview.unassignedSectionHeads?.length && <div className="notice notice-warn">Could not place {preview.unassignedSectionHeads.map((id: string) => prefects.find(person => person.id === id)?.full_name ?? id).join(', ')} in their own section. Check eligibility, venue capacity, or existing assignments.</div>}
+              {!!leaderRoles.size && <div className="notice notice-info">Section Heads and Co-heads are reserved for leadership and won’t be assigned to duty venues. They will appear separately in the exported PDF.</div>}
               <PreviewRows rows={preview.proposed} prefects={prefects} venues={venues} />
               {canAllocate(me.role) && <button className="primary" disabled={detail.status === 'archived' || detail.version !== preview.version} onClick={() => void applyPreview()}>{detail.status === 'confirmed' ? 'Apply changes to confirmed list' : 'Confirm and apply preview'}</button>}
             </>}
@@ -652,11 +661,11 @@ function App() {
                   const assignedElsewhere = (detail.assignments as Assignment[]).some(a => a.prefectId === person.id && a.venueId !== selectedVenue);
                   const chosen = selectedPrefects.includes(person.id);
                   return <label className={`picker-row ${assignedElsewhere ? 'disabled' : ''}`} key={person.id}>
-                    <input type="checkbox" checked={chosen} disabled={assignedElsewhere || Boolean(person.position)} onChange={e => setSelectedPrefects(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))} />
-                    <span>{person.full_name}<small>Grade {person.grade}{person.position ? ` · ${formatPosition(person.position)}` : ''}</small></span>
+                    <input type="checkbox" checked={chosen} disabled={assignedElsewhere || Boolean(person.position) || (leaderSectionIds.has(person.id) && !chosen)} onChange={e => setSelectedPrefects(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))} />
+                    <span>{person.full_name}<small>{leaderRoles.has(person.id) ? `${leaderRoles.get(person.id)} · ` : ''}Grade {person.grade}{person.position ? ` · ${formatPosition(person.position)}` : ''}</small></span>
                     {assignedElsewhere && <small>Assigned elsewhere</small>}
                   </label>;
-                })}{!manualCandidates.length && <Empty title={prefects.some(p => p.active && !p.position) ? 'No matching prefects' : 'No active prefects to assign'} message="Add or activate a prefect in Prefects, then return here." />}</div>
+                })}{!manualCandidates.length && <Empty title={prefects.some(p => p.active && !p.position && !leaderSectionIds.has(p.id)) ? 'No matching prefects' : 'No active prefects to assign'} message="Add or activate a prefect in Prefects, then return here." />}</div>
                 <button className="primary" disabled={!hasManualChanges || selectedPrefects.length > selectedVenueData.max_prefects} onClick={() => void saveManual()}>Save assignments</button>
               </>}
             </div>}

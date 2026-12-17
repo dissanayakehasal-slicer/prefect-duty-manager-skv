@@ -117,18 +117,26 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
   }
 
   const headBoard = snapshot.head_board ?? [];
+  const sectionLeaders = snapshot.section_leaders ?? [];
   const headBoardHeight = 19 + headBoard.length * 15;
+  const sectionLeadersHeight = sectionLeaders.length ? 19 + sectionLeaders.length * 15 : 0;
   const headerHeight = listName ? 85 : 74;
   const footerReserve = 64;
   const contentHeight = pageSize[1] - margin * 2 - headerHeight - footerReserve;
   const pageHeightFor = (height: number) =>
     Math.max(pageSize[1], height + margin * 2 + headerHeight + footerReserve);
-  const initialHeight = headBoardHeight + (sections[0]?.height ?? 0);
+  const initialHeight = headBoardHeight + sectionLeadersHeight + (sections[0]?.height ?? 0);
   newPage(initialHeight > contentHeight ? pageHeightFor(initialHeight) : pageSize[1]);
   sectionHeader('HEAD BOARD');
   for (const member of headBoard)
     row(`${clean(member.name)} (G${clean(member.grade)}${member.gender ? `,${member.gender}` : ''})`,
       formatPosition(member.position));
+  if (sectionLeaders.length) {
+    sectionHeader('SECTION LEADERS');
+    for (const leader of sectionLeaders)
+      row(`${clean(leader.name)} (${clean(leader.role) || 'Section Leader'}, G${clean(leader.grade)}${leader.gender ? `,${leader.gender}` : ''})`,
+        clean(leader.section));
+  }
 
   let lastSection: string | null = null;
   for (const section of sections) {

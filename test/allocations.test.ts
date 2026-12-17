@@ -137,7 +137,7 @@ test('manual assignments can explicitly override a seniority warning', async () 
   assert.ok((await call(`/${id}`, {}, 'GET')).issues.some((issue: any) => issue.code === 'seniority'));
 });
 
-test('auto preview prioritizes a linked section head in their own section', async () => {
+test('auto preview reserves linked section leaders and snapshots them separately', async () => {
   db.exec(`INSERT INTO sections (id,name) VALUES ('leader-section','Leader section');
     INSERT INTO prefects (id,full_name,grade) VALUES
       ('section-member','Senior member',13),
@@ -148,9 +148,34 @@ test('auto preview prioritizes a linked section head in their own section', asyn
       VALUES ('leader-venue','Leader venue','leader-section',7,1,2);`);
   const { id } = await call('', { academic_year: '2028', term: '2' });
   const preview = await call(`/${id}/preview`, { mode: 'gaps' });
-  assert.deepEqual(preview.proposed.filter((assignment: any) => assignment.venueId === 'leader-venue')
-    .map((assignment: any) => assignment.prefectId).sort(), ['section-co-lead', 'section-lead']);
-  assert.deepEqual(preview.unassignedSectionHeads, []);
+  assert.ok(!preview.proposed.some((assignment: any) => ['section-lead', 'section-co-lead'].includes(assignment.prefectId)));
+  assert.equal((await call(`/${id}/assign`, {
+    version: preview.version, venueId: 'leader-venue', add: ['section-lead']
+  })).status, 400);
+  assert.equal((await call(`/${id}/apply`, {
+    version: preview.version, mode: 'gaps', proposed: preview.proposed
+  })).status, 200);
+  assert.equal((await call(`/${id}/confirm`, { version: preview.version + 1 })).status, 200);
+  const saved = db.prepare('SELECT data_json FROM allocation_snapshots WHERE allocation_id=?').get(id) as any;
+  const sectionLeaders = JSON.parse(saved.data_json).section_leaders;
+  assert.deepEqual(sectionLeaders.map((leader: any) => leader.role).sort(), ['Section Co-head', 'Section Head']);
+  assert.ok(sectionLeaders.every((leader: any) => leader.section === 'Leader section'));
+});
+
+test('rejects existing venue assignments for section leaders until they are removed', async () => {
+  db.exec(`INSERT INTO sections (id,name) VALUES ('reserved-section','Reserved section');
+    INSERT INTO prefects (id,full_name,grade) VALUES ('reserved-head','Reserved head',12);
+    UPDATE sections SET head_prefect_id='reserved-head' WHERE id='reserved-section';`);
+  const { id } = await call('', { academic_year: '2028', term: '3' });
+  db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run(id, 'v', 'reserved-head', 'manual');
+  const detail = await call(`/${id}`, {}, 'GET');
+  assert.ok(detail.issues.some((issue: any) => issue.code === 'section_leader'));
+  const blocked = await call(`/${id}/confirm`, { version: 1 });
+  assert.equal(blocked.status, 409);
+  assert.ok(blocked.issues.some((issue: any) => issue.code === 'section_leader'));
+  assert.equal((await call(`/${id}/assign`, {
+    version: 1, venueId: 'v', remove: ['reserved-head']
+  })).status, 200);
 });
 
 test('still blocks confirming unsafe assignments despite allowing vacancies', async () => {

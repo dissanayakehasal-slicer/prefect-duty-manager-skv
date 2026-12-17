@@ -51,6 +51,10 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   );
   const snapshot = { name: 'Annual Sports Meet', academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
     head_board: [{ name: 'Head Board Member', grade: 13, gender: 'M', position: 'deputy_head' }],
+    section_leaders: [
+      { name: 'Science Head', role: 'Section Head', section: 'Science', grade: 11, gender: 'F' },
+      { name: 'Science Co-head', role: 'Section Co-head', section: 'Science', grade: 10, gender: 'M' }
+    ],
     unfilled_venues: [{ venue: 'Main Gate', section: null, missing: 1 }], duties };
   db.prepare('INSERT INTO allocation_snapshots (id,allocation_id,data_json,created_by) VALUES (?,?,?,?)')
     .run('s', 'a', JSON.stringify(snapshot), 'u');
@@ -80,6 +84,11 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('Deputy Head Prefect'));
   assert.ok(pdfText.includes('Annual Sports Meet'));
+  assert.ok(pdfText.includes('SECTION LEADERS'));
+  assert.ok(pdfText.includes('Science Head (Section Head, G11,F)'));
+  assert.ok(pdfText.includes('Science Co-head (Section Co-head, G10,M)'));
+  assert.ok(pdfText.indexOf('SECTION LEADERS') < pdfText.indexOf('Science Head (Section Head, G11,F)'));
+  assert.ok(pdfText.indexOf('Science Head (Section Head, G11,F)') < pdfText.indexOf('Section 7C'));
   assert.ok(pdfText.includes('(G13,M)'));
   assert.ok(pdfText.includes('(G10,F)'));
   assert.ok(pdfText.includes('1. Prefect One (G12,M)'));

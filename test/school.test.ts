@@ -86,6 +86,16 @@ test('prefect section links support grouping and section leads', async () => {
   assert.equal(db.prepare("SELECT head_prefect_id FROM sections WHERE id='science'").get()?.head_prefect_id, created.id);
   assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { section_id: null }, admin, env)).status, 409);
   assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { active: 0 }, admin, env)).status, 409);
+  const assigned: any = await (await writeData('POST', '/api/prefects', {
+    full_name: 'Currently Assigned Prefect', grade: 11, section_id: 'science'
+  }, admin, env)).json();
+  db.prepare("INSERT INTO venues (id,name,min_prefects,max_prefects) VALUES ('assigned-venue','Assigned venue',0,1)").run();
+  db.prepare("INSERT INTO allocations (id,academic_year,term,status,created_by) VALUES ('active-duty','2028','1','draft','u')").run();
+  db.prepare('INSERT INTO assignments VALUES (?,?,?,?)').run('active-duty', 'assigned-venue', assigned.id, 'manual');
+  const roleConflict = await writeData('PATCH', '/api/sections/science', {
+    co_head_prefect_id: assigned.id
+  }, admin, env);
+  assert.equal(roleConflict.status, 409);
 
   const csv = 'full_name,grade,gender,class,section\nCSV Female,10,F,A,Science\nCSV Male,11,M,B,';
   const preview: any = await (await importCsv('prefects', { csv }, admin, env)).json();
