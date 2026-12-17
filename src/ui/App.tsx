@@ -6,6 +6,7 @@ import {
   Moon, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Shield, Sun, Trash2,
   Upload, Users, UserRoundCog, X
 } from 'lucide-react';
+import { recordPayload } from './record-payload.ts';
 
 type Role = 'super_admin' | 'admin' | 'duty_editor' | 'visitor';
 type Me = { id: string; username: string; role: Role };
@@ -222,14 +223,8 @@ function App() {
   const saveRecord = async (event: FormEvent) => {
     event.preventDefault();
     if (!modal) return;
-    const body = { ...form };
-    if (modal.table === 'prefects') {
-      delete body.class;
-      delete body.section_id;
-    }
-    for (const key of ['section_id', 'gender', 'position', 'head', 'co_head']) if (body[key] === '') body[key] = null;
-    if (modal.table === 'venues' && body.grade === '') body.grade = null;
     try {
+      const body = recordPayload(modal.table, form);
       await api(`/${modal.table}${modal.row ? `/${modal.row.id}` : ''}`, json(modal.row ? 'PATCH' : 'POST', body));
       setModal(null); notify(modal.row ? 'Changes saved' : 'Record added'); await reload();
     } catch (e) { setError((e as Error).message); }
