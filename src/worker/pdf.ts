@@ -17,7 +17,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
   const pdf = await PDFDocument.create();
   const font: PDFFont = await pdf.embedFont(StandardFonts.Helvetica);
   const pageSize: [number, number] = [595.28, 841.89];
-  const margin = 42;
+  const margin = 30;
   const width = pageSize[0] - margin * 2;
   const ink = rgb(0.13, 0.18, 0.25);
   const muted = rgb(0.38, 0.43, 0.5);
@@ -50,47 +50,47 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     page = pdf.addPage(pageSize);
     y = pageSize[1] - margin;
     if (logo) {
-      const scale = Math.min(42 / logo.width, 42 / logo.height, 1);
-      page.drawImage(logo, { x: pageSize[0] - margin - logo.width * scale, y: y - 4 - logo.height * scale,
+      const scale = Math.min(36 / logo.width, 36 / logo.height, 1);
+      page.drawImage(logo, { x: pageSize[0] - margin - logo.width * scale, y: y - 3 - logo.height * scale,
         width: logo.width * scale, height: logo.height * scale });
     }
-    text(schoolName, margin, y - 18, width - (logo ? 58 : 0), 13, accent);
-    y -= 42;
+    text(schoolName, margin, y - 14, width - (logo ? 50 : 0), 12, accent);
+    y -= 30;
     if (page === pdf.getPages()[0]) {
-      text(title, margin, y, width, 15, ink);
-      y -= 21;
-      text(`Academic year: ${clean(snapshot.academic_year)}    Term: ${clean(snapshot.term)}    Date: ${date}`,
-        margin, y, width, 9, muted);
-      y -= 20;
-    } else {
-      text(title, margin, y, width, 10, muted);
+      text(title, margin, y, width, 14, ink);
       y -= 17;
+      text(`Academic year: ${clean(snapshot.academic_year)}    Term: ${clean(snapshot.term)}    Date: ${date}`,
+        margin, y, width, 8, muted);
+      y -= 15;
+    } else {
+      text(title, margin, y, width, 9, muted);
+      y -= 13;
     }
     page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.7, color: accent });
-    y -= 17;
+    y -= 12;
   };
   const ensure = (height: number) => {
-    if (y - height < margin + 80) newPage();
+    if (y - height < margin + 64) newPage();
   };
   const sectionHeader = (label: string) => {
-    ensure(25);
-    page.drawRectangle({ x: margin, y: y - 7, width, height: 20, color: rgb(0.93, 0.96, 0.95) });
-    text(label, margin + 7, y, width - 14, 10, accent);
-    y -= 25;
+    ensure(20);
+    page.drawRectangle({ x: margin, y: y - 5, width, height: 16, color: rgb(0.93, 0.96, 0.95) });
+    text(label, margin + 7, y, width - 14, 9, accent);
+    y -= 19;
   };
-  const row = (left: string, right: string, label: string) => {
-    ensure(22);
-    text(left, margin + 7, y, width * 0.62, 9);
-    text(right, margin + width * 0.65, y, width * 0.32 - 7, 9, muted);
-    page.drawLine({ start: { x: margin, y: y - 5 }, end: { x: pageSize[0] - margin, y: y - 5 },
+  const row = (left: string, right: string) => {
+    ensure(16);
+    text(left, margin + 7, y, width * 0.62, 8);
+    text(right, margin + width * 0.65, y, width * 0.32 - 7, 8, muted);
+    page.drawLine({ start: { x: margin, y: y - 3 }, end: { x: pageSize[0] - margin, y: y - 3 },
       thickness: 0.3, color: rgb(0.88, 0.9, 0.92) });
-    y -= 20;
+    y -= 15;
   };
   newPage();
   sectionHeader('HEAD BOARD');
   for (const member of snapshot.head_board ?? [])
     row(`${clean(member.name)} (G${clean(member.grade)}${member.gender ? `,${member.gender}` : ''})`,
-      formatPosition(member.position), 'head');
+      formatPosition(member.position));
 
   const grouped = new Map<string, any[]>();
   for (const duty of snapshot.duties ?? []) {
@@ -109,32 +109,32 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     const venue = clean(first.venue);
     if (section !== lastSection) {
       if (lastSection !== null) {
-        ensure(90);
-        y -= 8;
+        ensure(50);
+        y -= 6;
         page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.6, color: muted });
-        y -= 12;
+        y -= 8;
       } else {
-        ensure(64);
+        ensure(45);
       }
       sectionHeader(section);
       lastSection = section;
     }
-    ensure(39);
-    text(venue, margin + 7, y, width - 14, 9, accent);
-    y -= 17;
+    ensure(28);
+    text(venue, margin + 7, y, width - 14, 8, accent);
+    y -= 13;
     const orderedDuties = [...duties].sort((a, b) =>
       Number(b.grade) - Number(a.grade) || clean(a.name).localeCompare(clean(b.name)));
     for (const [index, duty] of orderedDuties.entries())
-      row(`${index + 1}. ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`, '', 'duty');
+      row(`${index + 1}. ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`, '');
   }
 
-  if (y - 66 < margin) newPage();
-  y -= 22;
-  const signatureY = Math.max(margin + 28, y - 18);
+  if (y - 55 < margin) newPage();
+  y -= 17;
+  const signatureY = Math.max(margin + 31, y - 14);
   for (const [x, label] of [[margin, 'Member of the Head Board'], [pageSize[0] / 2 + 12, 'Prefect Board Member']] as const) {
     page.drawLine({ start: { x, y: signatureY }, end: { x: x + width / 2 - 20, y: signatureY }, thickness: 0.7, color: muted });
-    text(label, x, signatureY - 15, width / 2 - 20, 8, muted);
-    text('Date: __________________', x, signatureY - 30, width / 2 - 20, 8, muted);
+    text(label, x, signatureY - 12, width / 2 - 20, 7, muted);
+    text('Date: __________________', x, signatureY - 25, width / 2 - 20, 7, muted);
   }
   return pdf.save();
 }

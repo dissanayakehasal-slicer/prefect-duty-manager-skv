@@ -64,6 +64,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   const bytes = new Uint8Array(await response.arrayBuffer());
   const pdf = await PDFDocument.load(bytes);
   assert.ok(pdf.getPageCount() >= 2);
+  assert.ok(pdf.getPageCount() <= 3, 'compact layout should fit this 62-duty sample within three pages');
   assert.ok(bytes.length > 10_000);
   const pdfStreams = pdf.getPages().flatMap(page => {
     const contents: any = page.node.Contents();

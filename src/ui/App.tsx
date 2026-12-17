@@ -609,15 +609,17 @@ function App() {
                   <Building2 size={16} /><span>{venue.name}<small>{assigned} / {venue.max_prefects} assigned</small></span><strong>Assign prefects</strong><ChevronRight size={14} />
                 </button>)}</div>
               </div>}
-              <div className="table-wrap"><table><thead><tr><th>Venue</th><th>Prefect</th><th>Grade</th><th>Type</th></tr></thead><tbody>
+              <div className="table-wrap"><table><thead><tr><th>Venue</th><th>Prefect</th><th>Grade</th><th>Type</th>{canAllocate(me.role) && detail.status !== 'archived' && <th>Actions</th>}</tr></thead><tbody>
                 {(detail.assignments as Assignment[]).map((assignment, i) => {
                   const person = prefects.find(p => p.id === assignment.prefectId), place = venues.find(v => v.id === assignment.venueId);
-                  return <tr key={`${assignment.prefectId}-${assignment.venueId}-${i}`}><td>{place?.name ?? 'Unavailable'}</td><td>{person?.full_name ?? assignment.prefectId}</td><td>{person?.grade ?? '—'}</td><td>{assignment.source}</td></tr>;
+                  return <tr key={`${assignment.prefectId}-${assignment.venueId}-${i}`}><td>{place?.name ?? 'Unavailable'}</td><td>{person?.full_name ?? assignment.prefectId}</td><td>{person?.grade ?? '—'}</td><td>{assignment.source}</td>
+                    {canAllocate(me.role) && detail.status !== 'archived' && <td><button className="secondary" onClick={() => openManualAssignment(assignment.venueId)}><Pencil size={14} />Edit venue</button></td>}
+                  </tr>;
                 })}
               </tbody></table>{!detail.assignments.length && <Empty title="No assignments yet" message="Add prefects manually or use Automatic Assignment." />}</div>
             </div>
             {canAllocate(me.role) && detail.status !== 'archived' && <div className="manual-panel">
-              <div id="manual-assignment"><h4>Manual assignment</h4><p className="muted">Select a venue and prefects. Existing duties are never moved automatically.</p></div>
+              <div id="manual-assignment"><h4>Edit assignments</h4><p className="muted">Choose Edit venue beside a duty, or select a venue below to add or remove prefects. Existing duties are never moved automatically.</p></div>
                 <SearchInput value={query} onChange={setQuery} />
               <label>Venue<select id="manual-venue" value={selectedVenue} onChange={e => setSelectedVenue(e.target.value)}><option value="">Choose a venue</option>{venues.filter(v => v.active).map(v => <option key={v.id} value={v.id}>{v.name} · max {v.max_prefects}</option>)}</select></label>
               {selectedVenueData && <>
