@@ -66,7 +66,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdf.getPageCount() >= 2);
   assert.ok(pdf.getPageCount() <= 3, 'compact layout should fit this 62-duty sample within three pages');
   assert.ok(bytes.length > 10_000);
-  const pdfStreams = pdf.getPages().flatMap(page => {
+  const pdfPages = pdf.getPages().map(page => {
     const contents: any = page.node.Contents();
     const refs = contents && typeof contents.size === 'function'
       ? Array.from({ length: contents.size() }, (_, i) => contents.get(i))
@@ -74,9 +74,9 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
     return refs.map((ref: any) => {
       const stream = ref.objectNumber === undefined ? ref : pdf.context.lookup(ref);
       return new TextDecoder().decode(decodePDFRawStream(stream as Parameters<typeof decodePDFRawStream>[0]).decode());
-    });
-  }).join('\n');
-  const pdfText = pdfStreams.replace(/<([0-9A-F]+)> Tj/g, (_, hex: string) => Buffer.from(hex, 'hex').toString('ascii'));
+    }).join('\n').replace(/<([0-9A-F]+)> Tj/g, (_, hex: string) => Buffer.from(hex, 'hex').toString('ascii'));
+  });
+  const pdfText = pdfPages.join('\n');
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('Deputy Head Prefect'));
   assert.ok(pdfText.includes('(G13,M)'));
@@ -85,6 +85,9 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdfText.includes('2. Prefect Two (G11,F)'));
   assert.ok(pdfText.includes('Latest Version Prefect'));
   assert.equal((pdfText.match(/7C/g) ?? []).length, 2);
+  assert.equal(pdfPages.filter(page => page.includes('Section 7C')).length, 1);
+  assert.equal(pdfPages.filter(page => page.includes('Science')).length, 1);
+  assert.equal(pdfPages.filter(page => page.includes('Independent venues')).length, 1);
   assert.ok(pdfText.indexOf('Independent venues') > pdfText.indexOf('Section 7C'));
   assert.ok(!pdfText.includes('UNFILLED VENUES'));
   assert.ok(!pdfText.includes('Main Gate'));

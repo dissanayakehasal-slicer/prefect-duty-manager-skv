@@ -46,9 +46,9 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     const valueText = fitText(english(value), maxWidth, size);
     if (valueText) page.drawText(valueText, { x, y: baseline, size, font, color });
   };
-  const newPage = () => {
-    page = pdf.addPage(pageSize);
-    y = pageSize[1] - margin;
+  const newPage = (height = pageSize[1]) => {
+    page = pdf.addPage([pageSize[0], height]);
+    y = height - margin;
     if (logo) {
       const scale = Math.min(36 / logo.width, 36 / logo.height, 1);
       page.drawImage(logo, { x: pageSize[0] - margin - logo.width * scale, y: y - 3 - logo.height * scale,
@@ -86,12 +86,6 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
       thickness: 0.3, color: rgb(0.88, 0.9, 0.92) });
     y -= 15;
   };
-  newPage();
-  sectionHeader('HEAD BOARD');
-  for (const member of snapshot.head_board ?? [])
-    row(`${clean(member.name)} (G${clean(member.grade)}${member.gender ? `,${member.gender}` : ''})`,
-      formatPosition(member.position));
-
   const grouped = new Map<string, any[]>();
   for (const duty of snapshot.duties ?? []) {
     const key = keyOf(duty);
@@ -102,30 +96,56 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     const bIndependent = !b.split('\u0000', 1)[0];
     return Number(aIndependent) - Number(bIndependent) || a.localeCompare(b);
   });
-  let lastSection: string | null = null;
+  const sections: { label: string; venues: any[][]; height: number }[] = [];
   for (const [, duties] of groups) {
-    const first = duties[0];
-    const section = clean(first.section) || 'Independent venues';
-    const venue = clean(first.venue);
-    if (section !== lastSection) {
-      if (lastSection !== null) {
-        ensure(50);
-        y -= 6;
-        page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.6, color: muted });
-        y -= 8;
-      } else {
-        ensure(45);
-      }
-      sectionHeader(section);
-      lastSection = section;
+    const label = clean(duties[0].section) || 'Independent venues';
+    let section = sections[sections.length - 1];
+    if (!section || section.label !== label) {
+      section = { label, venues: [], height: 19 };
+      sections.push(section);
     }
-    ensure(28);
-    text(venue, margin + 7, y, width - 14, 8, accent);
-    y -= 13;
-    const orderedDuties = [...duties].sort((a, b) =>
-      Number(b.grade) - Number(a.grade) || clean(a.name).localeCompare(clean(b.name)));
-    for (const [index, duty] of orderedDuties.entries())
-      row(`${index + 1}. ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`, '');
+    section.venues.push(duties);
+    section.height += 13 + duties.length * 15;
+  }
+
+  const headBoard = snapshot.head_board ?? [];
+  const headBoardHeight = 19 + headBoard.length * 15;
+  const headerHeight = 74;
+  const footerReserve = 64;
+  const contentHeight = pageSize[1] - margin * 2 - headerHeight - footerReserve;
+  const pageHeightFor = (height: number) =>
+    Math.max(pageSize[1], height + margin * 2 + headerHeight + footerReserve);
+  const initialHeight = headBoardHeight + (sections[0]?.height ?? 0);
+  newPage(initialHeight > contentHeight ? pageHeightFor(initialHeight) : pageSize[1]);
+  sectionHeader('HEAD BOARD');
+  for (const member of headBoard)
+    row(`${clean(member.name)} (G${clean(member.grade)}${member.gender ? `,${member.gender}` : ''})`,
+      formatPosition(member.position));
+
+  let lastSection: string | null = null;
+  for (const section of sections) {
+    const sectionWithDivider = section.height + (lastSection === null ? 0 : 14);
+    if (sectionWithDivider > y - (margin + 64)) {
+      newPage(section.height > contentHeight ? pageHeightFor(section.height) : pageSize[1]);
+      lastSection = null;
+    }
+    if (lastSection !== null) {
+      y -= 6;
+      page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.6, color: muted });
+      y -= 8;
+    }
+    sectionHeader(section.label);
+    for (const duties of section.venues) {
+      const venue = clean(duties[0].venue);
+      ensure(28);
+      text(venue, margin + 7, y, width - 14, 8, accent);
+      y -= 13;
+      const orderedDuties = [...duties].sort((a, b) =>
+        Number(b.grade) - Number(a.grade) || clean(a.name).localeCompare(clean(b.name)));
+      for (const [index, duty] of orderedDuties.entries())
+        row(`${index + 1}. ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`, '');
+    }
+    lastSection = section.label;
   }
 
   if (y - 55 < margin) newPage();
