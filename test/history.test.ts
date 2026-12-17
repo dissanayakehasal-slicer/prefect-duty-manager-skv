@@ -62,3 +62,25 @@ test('history undo, redo, rewind, audit access and role restrictions', async () 
   assert.equal((await request('POST', `/api/history/undo/${staleEvent.batch_id}`, { version: stalePreview.version })).status, 409);
   assert.ok(db.prepare('SELECT id FROM sections WHERE id=?').get(staleRecord.id));
 });
+
+test('first history page does not bind an out-of-range sequence cursor in PostgreSQL', async () => {
+  const calls: { sql: string; args: unknown[] }[] = [];
+  const postgresEnv = { DB: {
+    dialect: 'postgres',
+    prepare(sql: string) {
+      return { bind(...args: unknown[]) {
+        return { all: async () => {
+          calls.push({ sql, args });
+          return { results: [] };
+        } };
+      } };
+    }
+  } };
+
+  const response = await history('GET', new URL('https://x.test/api/history'), {}, admin, postgresEnv);
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 1);
+  assert.doesNotMatch(calls[0].sql, /e\.seq < \?/);
+  assert.deepEqual(calls[0].args, [50]);
+});

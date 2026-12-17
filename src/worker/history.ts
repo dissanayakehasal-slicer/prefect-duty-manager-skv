@@ -248,11 +248,17 @@ export async function history(method: string, url: URL, body: any, me: any, env:
   const path = url.pathname;
   if (method === 'GET' && path === '/api/history') {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
-    const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
+    const rawBefore = url.searchParams.get('before');
+    const parsedBefore = rawBefore === null ? null : Number(rawBefore);
+    const before = parsedBefore !== null && Number.isSafeInteger(parsedBefore)
+      && parsedBefore > 0 && parsedBefore <= 2_147_483_647
+      ? parsedBefore : null;
+    const beforeFilter = before === null ? '' : 'WHERE e.seq < ?';
+    const queryArgs = before === null ? [limit] : [before, limit];
     const events = await readAll(env, `SELECT e.*,u.username,
       (SELECT r.category FROM change_events r WHERE r.reverts_batch=e.batch_id ORDER BY r.seq DESC LIMIT 1) AS history_action
       FROM change_events e
-      LEFT JOIN users u ON u.id=e.user_id WHERE e.seq < ? ORDER BY e.seq DESC LIMIT ?`, before, limit);
+      LEFT JOIN users u ON u.id=e.user_id ${beforeFilter} ORDER BY e.seq DESC LIMIT ?`, ...queryArgs);
     return reply(events.map(event => event.table_name === 'prefects' ? {
       ...event,
       before_json: visibleEventState(event.table_name, event.before_json),
