@@ -71,6 +71,9 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('(G13,M)'));
   assert.ok(pdfText.includes('(G10,F)'));
+  assert.ok(!pdfText.includes('UNFILLED VENUES'));
+  assert.ok(!pdfText.includes('Main Gate'));
+  assert.ok(!pdfText.includes('needed'));
   assert.ok(!pdfText.includes('LegacyClassValue'));
   assert.ok(!pdfText.includes('LegacySectionValue'));
 

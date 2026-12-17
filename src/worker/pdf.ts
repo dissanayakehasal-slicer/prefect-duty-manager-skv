@@ -111,13 +111,6 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
         '', 'duty');
   }
 
-  if (snapshot.unfilled_venues?.length) {
-    sectionHeader('UNFILLED VENUES');
-    for (const venue of snapshot.unfilled_venues)
-      row(`${clean(venue.venue)} - ${clean(venue.section) || 'Independent venues'}`,
-        `${venue.missing} prefect${venue.missing === 1 ? '' : 's'} needed`, 'unfilled');
-  }
-
   if (y - 66 < margin) newPage();
   y -= 22;
   const signatureY = Math.max(margin + 28, y - 18);

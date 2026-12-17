@@ -213,13 +213,20 @@ function App() {
     setForm(defaults); setModal({ table });
   };
   const openEdit = (table: string, row: Row) => {
-    setForm({ ...row, section_id: row.section_id ?? '', gender: row.gender ?? '', grade: row.grade ?? '', position: row.position ?? '', head: row.head ?? '', co_head: row.co_head ?? '' });
+    const editable = table === 'prefects'
+      ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'class' && key !== 'section_id'))
+      : row;
+    setForm({ ...editable, section_id: editable.section_id ?? '', gender: editable.gender ?? '', grade: editable.grade ?? '', position: editable.position ?? '', head: editable.head ?? '', co_head: editable.co_head ?? '' });
     setModal({ table, row });
   };
   const saveRecord = async (event: FormEvent) => {
     event.preventDefault();
     if (!modal) return;
     const body = { ...form };
+    if (modal.table === 'prefects') {
+      delete body.class;
+      delete body.section_id;
+    }
     for (const key of ['section_id', 'gender', 'position', 'head', 'co_head']) if (body[key] === '') body[key] = null;
     if (modal.table === 'venues' && body.grade === '') body.grade = null;
     try {
