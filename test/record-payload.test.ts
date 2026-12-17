@@ -11,13 +11,13 @@ test('prefect edit payload only contains supported editable fields', () => {
     gender: '',
     position: '',
     active: 1,
-    class: 'Legacy Class',
-    section_id: 'science'
+    class: '7C',
+    section_id: 'legacy-section'
   }), {
     full_name: 'Sample Prefect',
     grade: 12,
     gender: null,
-    section_id: 'science',
+    class: '7C',
     position: null,
     active: 1
   });

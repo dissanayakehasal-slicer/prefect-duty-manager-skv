@@ -14,7 +14,7 @@ type Me = { id: string; username: string; role: Role };
 type Row = Record<string, any>;
 type Section = { id: string; name: string; head?: string | null; co_head?: string | null; head_prefect_id?: string | null; co_head_prefect_id?: string | null };
 type Venue = { id: string; name: string; section_id: string | null; min_prefects: number; max_prefects: number; active: number };
-type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; section_id: string | null; position: string | null; active: number };
+type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; class: string | null; available_for_section_lead?: number; position: string | null; active: number };
 type Allocation = { id: string; name: string | null; academic_year: string; term: string; status: string; version: number };
 type Assignment = { venueId: string; prefectId: string; source: string };
 
@@ -225,17 +225,14 @@ function App() {
     setMe(null);
   };
   const openNew = (table: string) => {
-    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', section_id: '', position: '', active: 1 }
+    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', class: '', position: '', active: 1 }
       : table === 'venues' ? { name: '', section_id: '', grade: '', min_prefects: 0, max_prefects: 1, active: 1 }
         : { name: '', head_prefect_id: '', co_head_prefect_id: '' };
     setForm(defaults); setModal({ table });
   };
   const openEdit = (table: string, row: Row) => {
-    const editable = table === 'prefects'
-      ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'class'))
-      : row;
-    setForm({ ...editable, section_id: editable.section_id ?? '', gender: editable.gender ?? '', grade: editable.grade ?? '', position: editable.position ?? '',
-      head_prefect_id: editable.head_prefect_id ?? '', co_head_prefect_id: editable.co_head_prefect_id ?? '' });
+    setForm({ ...row, section_id: row.section_id ?? '', class: row.class ?? '', gender: row.gender ?? '', grade: row.grade ?? '', position: row.position ?? '',
+      head_prefect_id: row.head_prefect_id ?? '', co_head_prefect_id: row.co_head_prefect_id ?? '' });
     setModal({ table, row });
   };
   const saveRecord = async (event: FormEvent) => {
@@ -522,12 +519,12 @@ function App() {
       const source = table === 'prefects' ? page === 'Head Board' ? prefects.filter(p => p.position) : prefects
         : table === 'venues' ? venues : sections;
       const columns: Record<string, string[]> = {
-        prefects: ['full_name', 'grade', 'gender', 'section_id', 'position', 'active'],
+        prefects: ['full_name', 'grade', 'gender', 'class', 'position', 'active'],
         venues: ['name', 'section_id', 'grade', 'min_prefects', 'max_prefects', 'active'],
         sections: ['name', 'head', 'co_head']
       };
-      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head prefect', co_head: 'Co-head prefect', min_prefects: 'Minimum', max_prefects: 'Capacity' };
-      const rows: Row[] = table === 'prefects' ? filterRows(source as Prefect[], ['full_name', 'gender', 'position'])
+      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', class: 'Class', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head prefect', co_head: 'Co-head prefect', min_prefects: 'Minimum', max_prefects: 'Capacity' };
+      const rows: Row[] = table === 'prefects' ? filterRows(source as Prefect[], ['full_name', 'gender', 'class', 'position'])
         : table === 'venues' ? filterRows(source as Venue[], ['name'])
           : filterRows(source as Section[], ['name', 'head', 'co_head']);
       return <section className="panel">
@@ -557,7 +554,7 @@ function App() {
           leaderSectionIds.set(section.head_prefect_id, section.id);
           leaderRoles.set(section.head_prefect_id, 'Section Head');
         }
-        if (section.co_head_prefect_id && !leaderRoles.has(section.co_head_prefect_id)) {
+        if (section.co_head_prefect_id && !leaderSectionIds.has(section.co_head_prefect_id)) {
           leaderSectionIds.set(section.co_head_prefect_id, section.id);
           leaderRoles.set(section.co_head_prefect_id, 'Section Co-head');
         }
@@ -571,16 +568,15 @@ function App() {
         const alreadyAtVenue = (detail?.assignments as Assignment[] ?? []).some(a => a.prefectId === p.id && a.venueId === selectedVenue);
         return (!leaderSectionIds.has(p.id) || alreadyAtVenue)
           && (p.active || alreadyAtVenue)
-          && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase());
+          && `${p.full_name} ${p.grade} ${p.class ?? ''}`.toLowerCase().includes(query.toLowerCase());
       })
         .sort((a, b) => {
-          const sectionId = venues.find(venue => venue.id === selectedVenue)?.section_id;
-          const aSection = leaderSectionIds.get(a.id) ?? a.section_id;
-          const bSection = leaderSectionIds.get(b.id) ?? b.section_id;
-          const aHead = leaderSectionIds.has(a.id) && aSection === sectionId && sectionId != null;
-          const bHead = leaderSectionIds.has(b.id) && bSection === sectionId && sectionId != null;
-          return Number(bHead) - Number(aHead)
-            || Number(bSection === sectionId && sectionId != null) - Number(aSection === sectionId && sectionId != null)
+        const venue = venues.find(item => item.id === selectedVenue);
+        const sectionName = sections.find(section => section.id === venue?.section_id)?.name.trim().toLowerCase();
+        const aClass = a.class?.trim().toLowerCase();
+        const bClass = b.class?.trim().toLowerCase();
+        return Number(Boolean(bClass && sectionName && bClass === sectionName))
+          - Number(Boolean(aClass && sectionName && aClass === sectionName))
             || b.grade - a.grade || Number(b.gender === 'M') - Number(a.gender === 'M')
             || a.full_name.localeCompare(b.full_name);
         }) : [];
@@ -662,7 +658,7 @@ function App() {
                   const chosen = selectedPrefects.includes(person.id);
                   return <label className={`picker-row ${assignedElsewhere ? 'disabled' : ''}`} key={person.id}>
                     <input type="checkbox" checked={chosen} disabled={assignedElsewhere || Boolean(person.position) || (leaderSectionIds.has(person.id) && !chosen)} onChange={e => setSelectedPrefects(current => e.target.checked ? [...current, person.id] : current.filter(id => id !== person.id))} />
-                    <span>{person.full_name}<small>{leaderRoles.has(person.id) ? `${leaderRoles.get(person.id)} · ` : ''}Grade {person.grade}{person.position ? ` · ${formatPosition(person.position)}` : ''}</small></span>
+                    <span>{person.full_name}<small>{leaderRoles.has(person.id) ? `${leaderRoles.get(person.id)} · ` : ''}Grade {person.grade}{person.class ? ` · Class ${person.class}` : ''}{person.position ? ` · ${formatPosition(person.position)}` : ''}</small></span>
                     {assignedElsewhere && <small>Assigned elsewhere</small>}
                   </label>;
                 })}{!manualCandidates.length && <Empty title={prefects.some(p => p.active && !p.position && !leaderSectionIds.has(p.id)) ? 'No matching prefects' : 'No active prefects to assign'} message="Add or activate a prefect in Prefects, then return here." />}</div>
@@ -792,15 +788,18 @@ function App() {
 
   const sectionLeaderOptions = (field: string) => {
     const otherField = field === 'head_prefect_id' ? 'co_head_prefect_id' : 'head_prefect_id';
-    const members = prefects.filter(prefect => prefect.active && !prefect.position && prefect.section_id === modal?.row?.id);
-    const highestGrade = Math.max(0, ...members.map(prefect => prefect.grade));
-    return members.filter(prefect => (prefect.grade === highestGrade || prefect.id === form[field])
-      && (prefect.id === form[field] || prefect.id !== form[otherField]))
+    return prefects.filter(prefect => {
+      const selected = prefect.id === form[field];
+      const linkedElsewhere = sections.some(section => section.id !== modal?.row?.id
+        && (section.head_prefect_id === prefect.id || section.co_head_prefect_id === prefect.id));
+      return prefect.active && !prefect.position && (Boolean(prefect.available_for_section_lead) || selected)
+        && (!linkedElsewhere || selected) && (selected || prefect.id !== form[otherField]);
+    })
       .sort((a, b) => b.grade - a.grade || a.full_name.localeCompare(b.full_name));
   };
   const dataFields = modal?.table === 'prefects'
     ? [
-      ['full_name', 'Full name', 'text'], ['section_id', 'Section (optional)', 'section'],
+      ['full_name', 'Full name', 'text'], ['class', 'Class (optional)', 'text'],
       ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'],
       ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
     ]
@@ -845,16 +844,14 @@ function App() {
             {sections.length ? <option value="">No section</option> : <option value="" disabled>No sections yet — create one in Sections first</option>}
             {[...sections].sort((a, b) => a.name.localeCompare(b.name)).map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select>
             : type === 'prefect' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}>
-              <option value="">None</option>{sectionLeaderOptions(key).map(prefect => <option key={prefect.id} value={prefect.id}>{prefect.full_name} · Grade {prefect.grade}</option>)}</select>
+              <option value="">None</option>{sectionLeaderOptions(key).map(prefect => <option key={prefect.id} value={prefect.id}>{prefect.full_name} · Grade {prefect.grade}{prefect.class ? ` · Class ${prefect.class}` : ''}</option>)}</select>
             : type === 'gender' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">Not specified</option><option value="M">Male</option><option value="F">Female</option></select>
             : type === 'position' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">No position</option><option value="head">Head Prefect</option><option value="deputy_head">Deputy Head Prefect</option><option value="games_captain">Games Captain</option><option value="deputy_games_captain">Deputy Games Captain</option></select>
               : type === 'active' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: Number(e.target.value) })}><option value={1}>Active</option><option value={0}>Inactive</option></select>
-                : <input type={type.includes('number') ? 'number' : 'text'} min={type.includes('number') ? 0 : undefined} max={key === 'grade' ? 13 : undefined} value={form[key] ?? ''} required={!['grade', 'section_id', 'position', 'head', 'co_head'].includes(key)} onChange={e => setForm({ ...form, [key]: type.includes('number') && e.target.value !== '' ? Number(e.target.value) : e.target.value })} />}
-          {type === 'section' && modal.table === 'prefects' && <small className="muted">Choose a section to make this prefect eligible as its Head or Co-head.</small>}
+                : <input type={type.includes('number') ? 'number' : 'text'} min={type.includes('number') ? 0 : undefined} max={key === 'grade' ? 13 : undefined} value={form[key] ?? ''} required={!['grade', 'section_id', 'class', 'position', 'head', 'co_head'].includes(key)} onChange={e => setForm({ ...form, [key]: type.includes('number') && e.target.value !== '' ? Number(e.target.value) : e.target.value })} />}
+          {key === 'class' && <small className="muted">Enter the prefect’s class, such as 7C. This is independent of venue sections.</small>}
           {type === 'section' && modal.table === 'venues' && <small className="muted">Choose a section to group this venue with its section in the duty list and PDF.</small>}
-          {type === 'prefect' && <small className="muted">{modal.row?.id
-            ? 'Only active prefects in this section at the highest grade are selectable. Grade 11 is allowed when it is the highest grade.'
-            : 'Create the section and assign prefects to it first, then edit the section to choose leaders.'}</small>}
+          {type === 'prefect' && <small className="muted">Choose any active, available prefect from any class. Prefects already assigned to a duty or another section-lead role are unavailable.</small>}
         </label>)}</div>
         <div className="modal-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancel</button><button className="primary"><Check size={15} />Save record</button></div>
       </form>

@@ -1,5 +1,5 @@
-export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null; gender?: 'M' | 'F' | null; sectionId?: string | null; sectionHead?: boolean };
-export type Venue = { id: string; name: string; grade: number | null; min: number; max: number; active: boolean; sectionId?: string | null };
+export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null; gender?: 'M' | 'F' | null; class?: string | null; sectionHead?: boolean };
+export type Venue = { id: string; name: string; grade: number | null; min: number; max: number; active: boolean; section?: string | null };
 export type Assignment = { venueId: string; prefectId: string; source: 'manual' | 'auto' };
 export type Issue = { severity: 'critical' | 'warning' | 'info'; code: string; message: string; fix: string; venueId?: string; prefectId?: string };
 
@@ -8,6 +8,10 @@ export const highestGrade = (ps: Prefect[]) => Math.max(0, ...ps.filter(p => p.a
 /** Juniors only, except the highest active prefect grade may cover its own grade. */
 export const eligible = (p: Prefect, v: Venue, top: number) =>
   v.grade === null || p.grade > v.grade || (p.grade === top && v.grade === top);
+
+const sameClass = (prefect: Prefect, venue: Venue) =>
+  Boolean(prefect.class?.trim() && venue.section?.trim()
+    && prefect.class.trim().toLowerCase() === venue.section.trim().toLowerCase());
 
 /** Returns ONLY proposed additions; existing assignments are never changed.
  *  Section heads/co-heads are reserved for leadership and are never assigned to venues.
@@ -21,8 +25,7 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
   const count = new Map(open.map(v => [v.id, existing.filter(a => a.venueId === v.id).length]));
   const proposed: Assignment[] = [];
   const priority = (a: Prefect, b: Prefect, venue: Venue) =>
-    Number(b.sectionId === venue.sectionId && venue.sectionId != null) -
-      Number(a.sectionId === venue.sectionId && venue.sectionId != null)
+    Number(sameClass(b, venue)) - Number(sameClass(a, venue))
     || b.grade - a.grade
     || Number(b.gender === 'M') - Number(a.gender === 'M')
     || a.name.localeCompare(b.name)
@@ -52,8 +55,7 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
         .filter(choice => choice.prefectIndex !== undefined)
         .sort((a, b) => {
           const aPrefect = pool[a.prefectIndex!], bPrefect = pool[b.prefectIndex!];
-          return Number(bPrefect.sectionId === b.venue.sectionId && b.venue.sectionId != null)
-            - Number(aPrefect.sectionId === a.venue.sectionId && a.venue.sectionId != null)
+          return Number(sameClass(bPrefect, b.venue)) - Number(sameClass(aPrefect, a.venue))
             || bPrefect.grade - aPrefect.grade
             || Number(bPrefect.gender === 'M') - Number(aPrefect.gender === 'M')
             || count.get(a.venue.id)! / a.venue.max - count.get(b.venue.id)! / b.venue.max

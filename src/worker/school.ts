@@ -35,19 +35,19 @@ export function parseCsv(s: string) {
 }
 
 const COLUMNS: Record<string, string[]> = {
-  prefects: ['full_name', 'grade', 'gender', 'section'],
+  prefects: ['full_name', 'grade', 'gender', 'class'],
   venues: ['name', 'section', 'grade', 'min_prefects', 'max_prefects']
 };
 const keyOf = (t: string, r: any) => (t === 'venues' ? r.name : `${r.full_name}|${r.grade}`).toLowerCase();
 const all = async (env: any, sql: string) => (await env.DB.prepare(sql).all()).results as any[];
 const exportRows = (table: string, env: any) => all(env, table === 'venues'
   ? 'SELECT t.*, s.name AS section FROM venues t LEFT JOIN sections s ON s.id=t.section_id'
-  : 'SELECT t.*, s.name AS section FROM prefects t LEFT JOIN sections s ON s.id=t.section_id');
+  : 'SELECT * FROM prefects');
 
 async function commitImport(table: string, header: string[], lines: { line: number; cells: string[] }[], me: any, env: any, confirm: boolean) {
   const cols = COLUMNS[table];
   header = header.map((value, i) => (i === 0 ? value.replace(/^\uFEFF/, '') : value).trim().toLowerCase());
-  const required = cols.filter(column => column !== 'section' && !(table === 'prefects' && column === 'gender'));
+  const required = cols.filter(column => column !== 'section' && column !== 'class' && !(table === 'prefects' && column === 'gender'));
   if (required.some(c => !header.includes(c))) return reply({ error: `Required columns: ${required.join(', ')}` }, 400);
   if (!lines.length || lines.length > 1000) return reply({ error: 'Import 1 to 1000 rows' }, 400);
   const sections = new Map((await all(env, 'SELECT id,name FROM sections')).map(s => [s.name.toLowerCase(), s.id]));
@@ -56,16 +56,18 @@ async function commitImport(table: string, header: string[], lines: { line: numb
   for (const { line, cells } of lines) {
     const raw: any = Object.fromEntries(cols.map(c => [c, header.includes(c) ? cells[header.indexOf(c)] ?? '' : '']));
     const num = (v: string) => v === '' ? null : Number(v);
-    const row: any = { active: 1, section_id: null, ...(table === 'prefects' && { position: null, gender: null }) };
-    for (const c of cols) if (c !== 'section') row[c] = /grade|prefects/.test(c) ? num(raw[c]) : raw[c];
+    const row: any = { active: 1, ...(table === 'venues' && { section_id: null }),
+      ...(table === 'prefects' && { position: null, gender: null, class: null }) };
+    for (const c of cols) if (c !== 'section')
+      row[c] = c === 'class' ? raw[c] || null : /grade|prefects/.test(c) ? num(raw[c]) : raw[c];
     if (table === 'prefects') {
       const gender = String(raw.gender ?? '').trim().toLowerCase();
       row.gender = gender === '' ? null : ['m', 'male'].includes(gender) ? 'M'
         : ['f', 'female'].includes(gender) ? 'F' : raw.gender;
     }
-    row.section_id = raw.section ? sections.get(String(raw.section).toLowerCase()) ?? null : null;
+    if (table === 'venues') row.section_id = raw.section ? sections.get(String(raw.section).toLowerCase()) ?? null : null;
     const bad = Object.entries(TABLES[table]).filter(([c, [check]]) => !check(row[c])).map(([c]) => c === 'section_id' ? 'section' : c);
-    if (raw.section && !row.section_id && !bad.includes('section')) bad.push('section');
+    if (table === 'venues' && raw.section && !row.section_id && !bad.includes('section')) bad.push('section');
     if (table === 'venues' && row.max_prefects < row.min_prefects) bad.push('max_prefects');
     const error = bad.length ? `Invalid ${[...new Set(bad)].join(', ')}` : seen.has(keyOf(table, row)) ? 'Duplicate' : '';
     if (error) errors.push({ line, error });

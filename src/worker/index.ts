@@ -14,8 +14,8 @@ const audit = (env: Env, user: string | null, action: string, entity: string, re
   env.DB.prepare('INSERT INTO audit_logs (user_id, action, entity, result) VALUES (?,?,?,?)').bind(user, action, entity, result).run();
 const validName = (s: unknown) => typeof s === 'string' && /^[\w.-]{3,40}$/.test(s);
 const validPw = (s: unknown) => typeof s === 'string' && s.length >= 10 && s.length <= 128;
-const withoutLegacyPrefectFields = (record: any) => Object.fromEntries(
-  Object.entries(record).filter(([field]) => field !== 'class' && field !== 'section_id')
+const withoutLegacyPrefectSection = (record: any) => Object.fromEntries(
+  Object.entries(record).filter(([field]) => field !== 'section_id')
 );
 const newUser = async (env: Env, name: string, pw: string, role: string) => {
   const id = crypto.randomUUID();
@@ -128,8 +128,8 @@ async function handle(req: Request, env: Env): Promise<Response> {
     const snapshot = JSON.parse(saved.data_json);
     if (savedDuty[2] === 'snapshot') return json({
       ...snapshot,
-      head_board: (snapshot.head_board ?? []).map(withoutLegacyPrefectFields),
-      duties: (snapshot.duties ?? []).map(withoutLegacyPrefectFields)
+      head_board: (snapshot.head_board ?? []).map(withoutLegacyPrefectSection),
+      duties: (snapshot.duties ?? []).map(withoutLegacyPrefectSection)
     });
     const columns = ['category', 'section', 'venue', 'name', 'grade', 'gender', 'position', 'source'];
     const rows = [
@@ -158,7 +158,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'GET' && /^\/api\/(prefects|venues|sections)\b/.test(url.pathname)) return writeData(req.method, url.pathname, body, me, env);
   const list = /^GET \/api\/(prefects|venues|sections)$/.exec(route)?.[1]; // every role may read
   if (list === 'prefects')
-    return json((await env.DB.prepare('SELECT id,full_name,grade,gender,section_id,position,active,created_at FROM prefects').all()).results);
+    return json((await env.DB.prepare(`SELECT p.id,p.full_name,p.grade,p.gender,p.class,p.position,p.active,p.created_at,
+      CASE WHEN p.active=1 AND p.position IS NULL
+        AND NOT EXISTS (SELECT 1 FROM assignments a JOIN allocations al ON al.id=a.allocation_id
+          WHERE a.prefect_id=p.id AND al.status IN ('draft','confirmed'))
+        AND NOT EXISTS (SELECT 1 FROM sections s
+          WHERE s.head_prefect_id=p.id OR s.co_head_prefect_id=p.id)
+        THEN 1 ELSE 0 END AS available_for_section_lead
+      FROM prefects p ORDER BY p.full_name`).all()).results);
   if (list === 'sections')
     return json((await env.DB.prepare(`SELECT s.id,s.name,s.head_prefect_id,s.co_head_prefect_id,
       h.full_name AS head,c.full_name AS co_head

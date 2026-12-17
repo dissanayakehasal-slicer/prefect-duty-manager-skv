@@ -55,22 +55,33 @@ test('settings and CSV import/export', async () => {
   assert.equal(count(), 1001);
 });
 
-test('prefect section links support grouping and section leads', async () => {
+test('D1 class migration backfills values and clears prefect section links', () => {
+  const legacyDb = new DatabaseSync(':memory:');
+  for (const file of readdirSync('migrations').sort().filter(file => file < '0009_prefect_class.sql'))
+    legacyDb.exec(readFileSync(`migrations/${file}`, 'utf8'));
+  legacyDb.exec(`INSERT INTO sections (id,name) VALUES ('science','Science');
+    INSERT INTO prefects (id,full_name,grade,section_id) VALUES ('p','Prefect',10,'science');`);
+  legacyDb.exec(readFileSync('migrations/0009_prefect_class.sql', 'utf8'));
+  const migrated = legacyDb.prepare('SELECT class,section_id FROM prefects WHERE id=?').get('p') as any;
+  assert.equal(migrated.class, 'Science');
+  assert.equal(migrated.section_id, null);
+  legacyDb.close();
+});
+
+test('prefects belong to classes and section leads can be selected across classes', async () => {
   const prefectColumns = db.prepare('PRAGMA table_info(prefects)').all().map((column: any) => column.name);
-  assert.ok(!prefectColumns.includes('class'));
-  assert.ok(prefectColumns.includes('section_id'));
+  assert.ok(prefectColumns.includes('class'));
   db.prepare("INSERT INTO sections (id,name) VALUES ('science','Science')").run();
   const created: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Gender Test Prefect', grade: 10, gender: 'F', section_id: 'science'
+    full_name: 'Gender Test Prefect', grade: 10, gender: 'F', class: '7C'
   }, admin, env)).json();
   assert.ok(created.id);
-  assert.equal(db.prepare('SELECT gender FROM prefects WHERE id=?').get(created.id)?.gender, 'F');
+  const savedPrefect = db.prepare('SELECT gender,class FROM prefects WHERE id=?').get(created.id) as any;
+  assert.equal(savedPrefect.gender, 'F');
+  assert.equal(savedPrefect.class, '7C');
 
   assert.equal((await writeData('POST', '/api/prefects', {
-    full_name: 'Legacy Fields Prefect', grade: 10, class: 'A'
-  }, admin, env)).status, 400);
-  assert.equal((await writeData('POST', '/api/prefects', {
-    full_name: 'Invalid Section Prefect', grade: 10, section_id: 'missing-section'
+    full_name: 'Legacy Section Prefect', grade: 10, section_id: 'science'
   }, admin, env)).status, 400);
   assert.equal((await writeData('POST', '/api/prefects', {
     full_name: 'Invalid Gender Prefect', grade: 10, gender: 'female'
@@ -84,10 +95,10 @@ test('prefect section links support grouping and section leads', async () => {
     head_prefect_id: created.id
   }, admin, env)).status, 200);
   assert.equal(db.prepare("SELECT head_prefect_id FROM sections WHERE id='science'").get()?.head_prefect_id, created.id);
-  assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { section_id: null }, admin, env)).status, 409);
+  assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { class: '8A' }, admin, env)).status, 200);
   assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { active: 0 }, admin, env)).status, 409);
   const grade11: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Grade Eleven Prefect', grade: 11, section_id: 'science'
+    full_name: 'Grade Eleven Prefect', grade: 11, class: '11B'
   }, admin, env)).json();
   assert.equal((await writeData('PATCH', '/api/sections/science', {
     co_head_prefect_id: grade11.id
@@ -96,13 +107,13 @@ test('prefect section links support grouping and section leads', async () => {
     co_head_prefect_id: created.id
   }, admin, env)).status, 400);
   const junior: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Junior Section Prefect', grade: 9, section_id: 'science'
+    full_name: 'Junior Section Prefect', grade: 9, class: '6C'
   }, admin, env)).json();
   assert.equal((await writeData('PATCH', '/api/sections/science', {
     co_head_prefect_id: junior.id
-  }, admin, env)).status, 400);
+  }, admin, env)).status, 200);
   const assigned: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Currently Assigned Prefect', grade: 11, section_id: 'science'
+    full_name: 'Currently Assigned Prefect', grade: 11, class: '11A'
   }, admin, env)).json();
   db.prepare("INSERT INTO venues (id,name,min_prefects,max_prefects) VALUES ('assigned-venue','Assigned venue',0,1)").run();
   db.prepare("INSERT INTO allocations (id,academic_year,term,status,created_by) VALUES ('active-duty','2028','1','draft','u')").run();
@@ -112,25 +123,25 @@ test('prefect section links support grouping and section leads', async () => {
   }, admin, env);
   assert.equal(roleConflict.status, 409);
 
-  const csv = 'full_name,grade,gender,class,section\nCSV Female,10,F,A,Science\nCSV Male,11,M,B,';
+  const csv = 'full_name,grade,gender,class\nCSV Female,10,F,A\nCSV Male,11,M,';
   const preview: any = await (await importCsv('prefects', { csv }, admin, env)).json();
   assert.equal(preview.rows[0].gender, 'F');
   assert.equal(preview.rows[1].gender, 'M');
-  assert.ok(!('class' in preview.rows[0]));
-  assert.equal(preview.rows[0].section_id, 'science');
+  assert.equal(preview.rows[0].class, 'A');
+  assert.equal(preview.rows[1].class, null);
+  assert.ok(!('section_id' in preview.rows[0]));
   assert.equal((await importCsv('prefects', { csv, confirm: true }, admin, env)).status, 201);
   const independent: any = await (await importCsv('venues', {
     csv: 'name,grade,min_prefects,max_prefects\nIndependent Gate,,0,1'
   }, admin, env)).json();
   assert.equal(independent.rows[0].section_id, null);
   const exported = await (await exportCsv('prefects', admin, env)).text();
-  assert.match(exported.split('\r\n')[0], /^full_name,grade,gender,section$/);
-  assert.ok(exported.includes('"CSV Female","10","Female"'));
-  assert.ok(exported.includes('"CSV Female","10","Female","Science"'));
-  assert.ok(exported.includes('"CSV Male","11","Male"'));
+  assert.match(exported.split('\r\n')[0], /^full_name,grade,gender,class$/);
+  assert.ok(exported.includes('"CSV Female","10","Female","A"'));
+  assert.ok(exported.includes('"CSV Male","11","Male",""'));
 
   const duplicate: any = await (await importCsv('prefects', {
-    csv: 'full_name,grade,class,section\nCSV Female,10,Z,Science'
+    csv: 'full_name,grade,class\nCSV Female,10,Z'
   }, admin, env)).json();
   assert.deepEqual(duplicate.errors, [{ line: 2, error: 'Duplicate' }]);
 
@@ -145,9 +156,10 @@ test('prefect section links support grouping and section leads', async () => {
     history(method, new URL(`https://x.test${path}`), body, admin, env);
   const historyRows: any[] = await (await historyRequest('GET', '/api/history')).json();
   const legacyEvent = historyRows.find(row => row.batch_id === 'legacy-prefect-batch');
-  assert.ok(!legacyEvent.after_json.includes('OldClass'));
+  assert.ok(legacyEvent.after_json.includes('OldClass'));
+  assert.ok(!legacyEvent.after_json.includes('section_id'));
   const undo: any = await (await historyRequest('GET', '/api/history/undo/legacy-prefect-batch/preview')).json();
-  assert.ok(!('class' in undo.changes[0].before));
-  assert.equal(undo.changes[0].before.section_id, 'old-section');
+  assert.ok(!('section_id' in undo.changes[0].before));
+  assert.equal(undo.changes[0].before.class, 'OldClass');
   assert.equal((await historyRequest('POST', '/api/history/undo/legacy-prefect-batch', { version: undo.version })).status, 409);
 });

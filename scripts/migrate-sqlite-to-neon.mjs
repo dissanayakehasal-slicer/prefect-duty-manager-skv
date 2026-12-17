@@ -25,7 +25,7 @@ if (!sourcePath || !connectionString) {
     if (missing.length) throw new Error(`Source database is missing tables: ${missing.join(', ')}`);
 
     const prefectColumns = new Set(source.prepare('PRAGMA table_info("prefects")').all().map(row => row.name));
-    const prefectFields = ['id', 'full_name', 'grade', 'gender', 'position', 'active', 'created_at']
+    const prefectFields = ['id', 'full_name', 'grade', 'gender', 'class', 'position', 'active', 'created_at']
       .filter(field => prefectColumns.has(field));
     const rowsByTable = new Map(required.map(table => [table, source.prepare(
       table === 'prefects'

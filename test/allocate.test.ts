@@ -24,22 +24,22 @@ test('gaps mode keeps manual work and stops at minimum', () => {
 });
 test('full mode never exceeds maximum', () =>
   assert.equal(allocate([p('a', 11), p('b', 11), p('c', 11)], [v('6C', 6, 1, 2)], [], 'full').proposed.length, 2));
-test('prefers prefects from the venue section, then seniority and male gender', () => {
-  const venue = { ...v('science-hall', null), sectionId: 'science' };
+test('prefers prefects from the venue class, then seniority and male gender', () => {
+  const venue = { ...v('science-hall', null), section: 'Science' };
   const result = allocate([
-    p('arts-senior', 13, { sectionId: 'arts', gender: 'M' }),
-    p('science-junior', 11, { sectionId: 'science', gender: 'M' }),
-    p('science-senior-female', 12, { sectionId: 'science', gender: 'F' }),
-    p('science-senior-male', 12, { sectionId: 'science', gender: 'M' })
+    p('arts-senior', 13, { class: 'Arts', gender: 'M' }),
+    p('science-junior', 11, { class: 'SCIENCE', gender: 'M' }),
+    p('science-senior-female', 12, { class: 'Science', gender: 'F' }),
+    p('science-senior-male', 12, { class: 'Science', gender: 'M' })
   ], [venue], [], 'gaps');
   assert.deepEqual(pairs(result), ['science-hall:science-senior-male']);
 });
 test('excludes section heads and co-heads from venue auto-assignment', () => {
-  const venue = { ...v('science-hall', 6), sectionId: 'science' };
+  const venue = { ...v('science-hall', 6), section: 'Science' };
   const prefects = [
-    p('senior-member', 13, { sectionId: 'science' }),
-    p('section-head', 11, { sectionId: 'science', sectionHead: true }),
-    p('section-co-head', 10, { sectionId: 'science', sectionHead: true })
+    p('senior-member', 13, { class: 'Science' }),
+    p('section-head', 11, { class: 'Science', sectionHead: true }),
+    p('section-co-head', 10, { class: 'Science', sectionHead: true })
   ];
   for (const mode of ['gaps', 'full'] as const) {
     const result = allocate(prefects, [venue], [], mode);
@@ -48,12 +48,12 @@ test('excludes section heads and co-heads from venue auto-assignment', () => {
   }
 });
 test('gaps preserves existing work and does not add reserved section leaders', () => {
-  const venue = { ...v('science-hall', 6, 1, 3), sectionId: 'science' };
+  const venue = { ...v('science-hall', 6, 1, 3), section: 'Science' };
   const existing = [{ venueId: venue.id, prefectId: 'member', source: 'manual' as const }];
   const result = allocate([
-    p('member', 13, { sectionId: 'science' }),
-    p('head', 12, { sectionId: 'science', sectionHead: true }),
-    p('co-head', 11, { sectionId: 'science', sectionHead: true })
+    p('member', 13, { class: 'Science' }),
+    p('head', 12, { class: 'Science', sectionHead: true }),
+    p('co-head', 11, { class: 'Science', sectionHead: true })
   ], [venue], existing, 'gaps');
   assert.deepEqual(result.proposed, []);
   assert.deepEqual(result.unassigned, []);

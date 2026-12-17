@@ -6,7 +6,7 @@ const int = (a: number, b: number): Check => v => Number.isInteger(v) && v >= a 
 const flag = int(0, 1);
 export const TABLES: Record<string, Record<string, [Check, unknown?]>> = { // column: [check, default]
   prefects: { full_name: [text], grade: [int(1, 13)], gender: [v => v === null || ['M', 'F'].includes(v), null],
-    section_id: [optText, null],
+    class: [optText, null],
     position: [v => v === null || ['head', 'deputy_head', 'games_captain', 'deputy_games_captain'].includes(v), null], active: [flag, 1] },
   venues: { name: [text], section_id: [optText, null], grade: [v => v === null || int(1, 13)(v), null],
     min_prefects: [int(0, 100)], max_prefects: [int(0, 100)], active: [flag, 1] },
@@ -39,23 +39,20 @@ export async function writeData(method: string, path: string, body: any, me: { i
       if (!spec[c][0](row[c])) return reply({ error: `Invalid ${c}` }, 400);
     }
     if (table === 'venues' && row.max_prefects < row.min_prefects) return reply({ error: 'Maximum is below minimum' }, 400);
-    if (table === 'prefects' && row.section_id
-      && !await env.DB.prepare('SELECT 1 FROM sections WHERE id=?').bind(row.section_id).first())
-      return reply({ error: 'Invalid section_id' }, 400);
     if (table === 'sections') {
       if (row.head_prefect_id && row.head_prefect_id === row.co_head_prefect_id)
         return reply({ error: 'Choose different prefects for Section Head and Co-head' }, 400);
       for (const field of ['head_prefect_id', 'co_head_prefect_id']) {
         if (!row[field]) continue;
-        const prefect = await env.DB.prepare('SELECT section_id,position,active,grade FROM prefects WHERE id=?').bind(row[field]).first();
-        if (!prefect || prefect.section_id !== rowId || !prefect.active || prefect.position)
-          return reply({ error: 'Section heads must be active prefects assigned to this section' }, 400);
+        const prefect = await env.DB.prepare('SELECT position,active FROM prefects WHERE id=?').bind(row[field]).first();
+        if (!prefect || !prefect.active || prefect.position)
+          return reply({ error: 'Section heads must be active prefects without a Head Board position' }, 400);
         const alreadyLinked = current?.head_prefect_id === row[field] || current?.co_head_prefect_id === row[field];
         if (!alreadyLinked) {
-          const seniority = await env.DB.prepare(`SELECT MAX(grade) AS highest_grade FROM prefects
-            WHERE section_id=? AND active=1 AND position IS NULL`).bind(rowId).first();
-          if (seniority?.highest_grade !== null && prefect.grade < seniority.highest_grade)
-            return reply({ error: 'Choose a prefect at the highest active grade in this section' }, 400);
+          const alreadyLeading = await env.DB.prepare(`SELECT 1 FROM sections
+            WHERE id<>? AND (head_prefect_id=? OR co_head_prefect_id=?) LIMIT 1`)
+            .bind(rowId, row[field], row[field]).first();
+          if (alreadyLeading) return reply({ error: 'This prefect is already a Section Head or Co-head' }, 409);
         }
         if (!alreadyLinked && await env.DB.prepare(`SELECT 1 FROM assignments a
           JOIN allocations al ON al.id=a.allocation_id
@@ -63,11 +60,11 @@ export async function writeData(method: string, path: string, body: any, me: { i
           return reply({ error: 'Remove this prefect from active duty-list assignments before making them a Section Head or Co-head' }, 409);
       }
     }
-    if (table === 'prefects' && (current?.section_id !== row.section_id || !row.active || row.position)) {
+    if (table === 'prefects' && (!row.active || row.position)) {
       const leadRole = await env.DB.prepare(
         'SELECT 1 FROM sections WHERE head_prefect_id=? OR co_head_prefect_id=? LIMIT 1'
       ).bind(rowId, rowId).first();
-      if (leadRole) return reply({ error: 'Change this prefect’s section head role before moving, deactivating, or promoting them' }, 409);
+      if (leadRole) return reply({ error: 'Change this prefect’s section head role before deactivating or promoting them' }, 409);
     }
   }
   const values = cols.map(c => row[c]);

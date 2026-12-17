@@ -46,10 +46,11 @@ Before deploying schema updates to an existing database, apply these files in or
 2. [`schema/migrations/0002_prefect_sections.sql`](./schema/migrations/0002_prefect_sections.sql) adds an optional prefect-to-section link and section-head/co-head links to prefect records, using the existing ID column types. If legacy section-head name columns exist, a name is linked automatically only when it matches exactly one eligible prefect. Otherwise, select links in the Sections and Prefects screens or populate prefect sections using the Excel `section` column.
 3. [`schema/migrations/0003_allocation_snapshot_versions.sql`](./schema/migrations/0003_allocation_snapshot_versions.sql) adds an ordering version to saved duty snapshots so edits to confirmed lists preserve older snapshots while making the newest export unambiguous.
 4. [`schema/migrations/0004_allocation_names_and_purge_guard.sql`](./schema/migrations/0004_allocation_names_and_purge_guard.sql) adds optional duty-list names and enables audited permanent deletion while keeping ordinary snapshot updates/deletes blocked.
+5. [`schema/migrations/0005_prefect_class.sql`](./schema/migrations/0005_prefect_class.sql) restores a free-text prefect class, copies any current linked section name into it, and removes prefect-to-section membership. Section Heads and Co-heads can be chosen from any active, available prefect.
 
-For legacy SQLite/D1 databases, [`migrations/0008_allocation_names_and_purge_guard.sql`](./migrations/0008_allocation_names_and_purge_guard.sql) is the corresponding migration.
+For legacy SQLite/D1 databases, apply [`migrations/0009_prefect_class.sql`](./migrations/0009_prefect_class.sql) after the earlier migrations. It adds the class field, carries forward any current section name as a class value, and clears the old prefect-to-section links.
 
-The class field remains removed. Section membership is reintroduced as requested for section-aware duty assignment; old prefect-section values removed by migration 0001 cannot be recovered automatically. Venues may still have no section. Existing immutable audit and saved-duty history remains stored.
+Prefect class is independent of venue sections; class matches are only used to prioritize automatic and manual duty assignment when the labels match. Venue sections remain optional and continue to group venues in lists and PDFs. Class values permanently removed by migration 0001 cannot be recovered automatically. Existing immutable audit and saved-duty history remains stored.
 
 ## Local development and checks
 

@@ -18,12 +18,12 @@ async function load(env: any, id: string) {
   const prefects = people.map(p => {
     const leader = leaderSections.get(p.id);
     return {
-      ...p, name: p.full_name, sectionId: leader?.id ?? p.section_id,
+      ...p, name: p.full_name,
       sectionName: leader?.name ?? null, sectionLeaderRole: leader?.role ?? null,
       active: !!p.active, sectionHead: Boolean(leader)
     };
   });
-  const venues = places.map(v => ({ ...v, sectionId: v.section_id, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
+  const venues = places.map(v => ({ ...v, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
   const assignments: Assignment[] = await all(env,
     'SELECT venue_id AS "venueId", prefect_id AS "prefectId", source FROM assignments WHERE allocation_id=? ORDER BY venue_id, prefect_id', id);
   return { prefects, venues, assignments };

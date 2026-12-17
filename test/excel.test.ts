@@ -27,13 +27,13 @@ function memoryDb() {
 
 test('xlsx reader accepts stored and deflated workbooks, shared strings and formula cache', async () => {
   const prefects = [
-    ['full_name', 'grade', 'class', 'section'],
-    ['නිමල් Perera', 12, 'A', 'Science'],
-    ['=cmd|" /a', 11, 'B', null]
+    ['full_name', 'grade', 'class'],
+    ['නිමල් Perera', 12, '7C'],
+    ['=cmd|" /a', 11, '8A']
   ];
   for (const method of [0, 8] as const) {
     const parsed = await parseXlsx(await buildXlsx('Prefects', prefects, method));
-    assert.deepEqual(parsed.header, ['full_name', 'grade', 'class', 'section']);
+    assert.deepEqual(parsed.header, ['full_name', 'grade', 'class']);
     assert.equal(parsed.lines[0].cells[0], 'නිමල් Perera');
     assert.equal(parsed.lines[0].cells[1], '12');
     assert.equal(parsed.lines[1].cells[0], '=cmd|" /a');
@@ -151,14 +151,14 @@ test('excel import uses the CSV checks and does not write on preview', async () 
   assert.match(missing.error, /Required columns/);
 
   const people = await buildXlsx('Prefects', [
-    ['full_name', 'class', 'section', 'grade', 'gender'],
-    ['නිමල් Perera', 'A', 'Science', 12, 'Female'],
-    ['Maya Perera', 'B', 'Science', 10, 'm']
+    ['full_name', 'class', 'grade', 'gender'],
+    ['නිමල් Perera', '7C', 12, 'Female'],
+    ['Maya Perera', '8A', 10, 'm']
   ]);
   const peoplePreview: any = await (await importXlsx('prefects', { xlsx: b64(people) }, admin, env)).json();
   assert.equal(peoplePreview.rows.length, 2);
-  assert.ok(!('class' in peoplePreview.rows[0]));
-  assert.equal(peoplePreview.rows[0].section_id, 's');
+  assert.equal(peoplePreview.rows[0].class, '7C');
+  assert.ok(!('section_id' in peoplePreview.rows[0]));
   assert.equal((await importXlsx('prefects', { xlsx: b64(people), confirm: true }, admin, env)).status, 201);
   const back = await parseXlsx(new Uint8Array(await (await exportXlsx('prefects', admin, env)).arrayBuffer()));
   assert.equal(back.lines[0].cells[0], 'නිමල් Perera');
@@ -166,10 +166,10 @@ test('excel import uses the CSV checks and does not write on preview', async () 
   assert.equal(back.header[0], 'full_name');
   assert.equal(back.lines[0].cells[2], 'Female');
   assert.equal(back.lines[1].cells[2], 'Male');
-  assert.equal(back.lines[0].cells[3], 'Science');
+  assert.equal(back.lines[0].cells[3], '7C');
   const classOnlyDifference = await buildXlsx('Prefects', [
-    ['full_name', 'grade', 'class', 'section'],
-    ['Maya Perera', 10, 'Other', 'Science']
+    ['full_name', 'grade', 'class'],
+    ['Maya Perera', 10, 'Other']
   ]);
   const duplicatePrefect: any = await (await importXlsx('prefects', { xlsx: b64(classOnlyDifference) }, admin, env)).json();
   assert.deepEqual(duplicatePrefect.errors, [{ line: 2, error: 'Duplicate' }]);
@@ -177,11 +177,11 @@ test('excel import uses the CSV checks and does not write on preview', async () 
   assert.equal(templateResponse.status, 200);
   assert.match(templateResponse.headers.get('content-disposition') ?? '', /prefects-template\.xlsx/);
   const template = await parseXlsx(new Uint8Array(await templateResponse.arrayBuffer()));
-  assert.deepEqual(template.header, ['full_name', 'grade', 'gender', 'section']);
+  assert.deepEqual(template.header, ['full_name', 'grade', 'gender', 'class']);
   assert.equal(template.lines.length, 0);
   const invalidGender = await buildXlsx('Prefects', [
-    ['full_name', 'grade', 'class', 'section', 'gender'],
-    ['Invalid Gender', 10, 'A', null, 'unknown']
+    ['full_name', 'grade', 'class', 'gender'],
+    ['Invalid Gender', 10, 'A', 'unknown']
   ]);
   const invalidPreview: any = await (await importXlsx('prefects', { xlsx: b64(invalidGender) }, admin, env)).json();
   assert.deepEqual(invalidPreview.errors.map((e: any) => `${e.line}:${e.error}`), ['2:Invalid gender']);
@@ -222,7 +222,18 @@ test('excel routes enforce roles', async () => {
   assert.equal(template.status, 200);
   assert.match(template.headers.get('content-disposition') ?? '', /prefects-template\.xlsx/);
   const templateGrid = await parseXlsx(new Uint8Array(await template.arrayBuffer()));
-  assert.deepEqual(templateGrid.header, ['full_name', 'grade', 'gender', 'section']);
+  assert.deepEqual(templateGrid.header, ['full_name', 'grade', 'gender', 'class']);
+  const prefect = await call('POST', '/api/prefects', { full_name: 'Class Prefect', grade: 12, class: '7C' }, root);
+  assert.equal(prefect.status, 201);
+  const prefectId = (await prefect.json() as any).id;
+  const prefectList = await call('GET', '/api/prefects', undefined, root);
+  const [listedPrefect] = await prefectList.json() as any[];
+  assert.equal(listedPrefect.class, '7C');
+  assert.equal(listedPrefect.available_for_section_lead, 1);
+  assert.ok(!('section_id' in listedPrefect));
+  assert.equal((await call('POST', '/api/sections', { name: 'Science', head_prefect_id: prefectId }, root)).status, 201);
+  const linkedList = await call('GET', '/api/prefects', undefined, root);
+  assert.equal((await linkedList.json() as any[])[0].available_for_section_lead, 0);
   const csv = await call('GET', '/api/export/venues', undefined, root);
   assert.match(csv.headers.get('content-type') ?? '', /text\/csv/);
 });

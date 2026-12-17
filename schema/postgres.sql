@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS prefects (
   full_name TEXT NOT NULL,
   grade INTEGER NOT NULL CHECK (grade BETWEEN 1 AND 13),
   gender TEXT CHECK (gender IN ('M','F')),
-  section_id TEXT REFERENCES sections(id),
+  class TEXT,
   position TEXT CHECK (position IN ('head','deputy_head','games_captain','deputy_games_captain')),
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')

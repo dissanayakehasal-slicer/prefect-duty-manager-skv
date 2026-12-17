@@ -39,7 +39,7 @@ test('history undo, redo, rewind, audit access and role restrictions', async () 
   assert.equal((db.prepare('SELECT name FROM sections WHERE id=?').get(created.id) as any).name, 'Science');
 
   const prefect: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Nimal', grade: 12, section_id: created.id
+    full_name: 'Nimal', grade: 12, class: '7C'
   }, admin, env)).json();
   const before = db.prepare('SELECT MAX(seq) AS seq FROM change_events').get() as any;
   await writeData('PATCH', `/api/sections/${created.id}`, { head_prefect_id: prefect.id }, admin, env);

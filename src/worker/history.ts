@@ -1,7 +1,7 @@
 import { reply } from './data.ts';
 
 const writableTables: Record<string, string[]> = {
-  prefects: ['id', 'full_name', 'grade', 'gender', 'section_id', 'position', 'active', 'created_at'],
+  prefects: ['id', 'full_name', 'grade', 'gender', 'class', 'position', 'active', 'created_at'],
   venues: ['id', 'name', 'section_id', 'grade', 'min_prefects', 'max_prefects', 'active'],
   sections: ['id', 'name', 'head_prefect_id', 'co_head_prefect_id'],
   allocations: ['id', 'name', 'academic_year', 'term', 'status', 'version', 'created_by', 'created_at'],
