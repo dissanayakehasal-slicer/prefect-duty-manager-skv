@@ -40,7 +40,12 @@ The `.env.example` file lists local environment variable names. Do not commit `.
 
 ### Apply schema updates to an existing Neon database
 
-Before deploying this version to an existing database, apply [`schema/migrations/0001_remove_prefect_class_section.sql`](./schema/migrations/0001_remove_prefect_class_section.sql) in the Neon SQL Editor (or with `psql`). This permanently drops the prefect `class` and prefect-to-section columns and their stored values. Section records and venue-to-section links are unchanged. Existing immutable audit and saved-duty history remain stored, but the removed fields are excluded from application responses and exports.
+Before deploying schema updates to an existing database, apply these files in order in the Neon SQL Editor (or with `psql`):
+
+1. [`schema/migrations/0001_remove_prefect_class_section.sql`](./schema/migrations/0001_remove_prefect_class_section.sql) permanently drops the prefect `class` and old prefect-to-section values.
+2. [`schema/migrations/0002_prefect_sections.sql`](./schema/migrations/0002_prefect_sections.sql) adds an optional prefect-to-section link and section-head/co-head links to prefect records, using the existing ID column types. If legacy section-head name columns exist, a name is linked automatically only when it matches exactly one eligible prefect. Otherwise, select links in the Sections and Prefects screens or populate prefect sections using the Excel `section` column.
+
+The class field remains removed. Section membership is reintroduced as requested for section-aware duty assignment; old prefect-section values removed by migration 0001 cannot be recovered automatically. Venues may still have no section. Existing immutable audit and saved-duty history remains stored.
 
 ## Local development and checks
 
@@ -98,7 +103,7 @@ Also retain the original uploaded logo image separately. A database restore does
 - Backend-enforced Super Admin, Admin, Duty Editor, and Visitor roles.
 - Self-service username changes with current-password verification; password changes remain separately protected.
 - Prefect, venue, section, and settings management with input validation and append-only change history.
-- Male/Female prefect data without class or prefect-to-section fields; CSV/XLSX import with preview and duplicate checks, export, and downloadable templates. Sections remain available for organizing venues.
+- Male/Female prefect data without class, with optional section membership; CSV/XLSX import with preview and duplicate checks, export, and downloadable templates. Automatic assignment prioritizes matching-section prefects, then higher grades and male prefects for equal grades. Independent venues remain supported.
 - Draft duty allocations, manual and automatic assignment previews, Auto Fill Gaps, validation, confirmed snapshots, and PDF/CSV export.
 - Undo, redo, and rewind previews; searchable saved duty lists and a read-only audit log.
 - Sujatha Vidyalaya branding, bundled logo, optional uploaded logo, English PDF export, responsive interface, and light/dark themes.

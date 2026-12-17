@@ -11,9 +11,9 @@ import { recordPayload } from './record-payload.ts';
 type Role = 'super_admin' | 'admin' | 'duty_editor' | 'visitor';
 type Me = { id: string; username: string; role: Role };
 type Row = Record<string, any>;
-type Section = { id: string; name: string };
+type Section = { id: string; name: string; head?: string | null; co_head?: string | null; head_prefect_id?: string | null; co_head_prefect_id?: string | null };
 type Venue = { id: string; name: string; section_id: string | null; min_prefects: number; max_prefects: number; active: number };
-type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; position: string | null; active: number };
+type Prefect = { id: string; full_name: string; grade: number; gender: 'M' | 'F' | null; section_id: string | null; position: string | null; active: number };
 type Allocation = { id: string; academic_year: string; term: string; status: string; version: number };
 type Assignment = { venueId: string; prefectId: string; source: string };
 
@@ -208,16 +208,17 @@ function App() {
     setMe(null);
   };
   const openNew = (table: string) => {
-    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', position: '', active: 1 }
+    const defaults: Row = table === 'prefects' ? { full_name: '', grade: 12, gender: '', section_id: '', position: '', active: 1 }
       : table === 'venues' ? { name: '', section_id: '', grade: '', min_prefects: 0, max_prefects: 1, active: 1 }
-        : { name: '', head: '', co_head: '' };
+        : { name: '', head_prefect_id: '', co_head_prefect_id: '' };
     setForm(defaults); setModal({ table });
   };
   const openEdit = (table: string, row: Row) => {
     const editable = table === 'prefects'
-      ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'class' && key !== 'section_id'))
+      ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'class'))
       : row;
-    setForm({ ...editable, section_id: editable.section_id ?? '', gender: editable.gender ?? '', grade: editable.grade ?? '', position: editable.position ?? '', head: editable.head ?? '', co_head: editable.co_head ?? '' });
+    setForm({ ...editable, section_id: editable.section_id ?? '', gender: editable.gender ?? '', grade: editable.grade ?? '', position: editable.position ?? '',
+      head_prefect_id: editable.head_prefect_id ?? '', co_head_prefect_id: editable.co_head_prefect_id ?? '' });
     setModal({ table, row });
   };
   const saveRecord = async (event: FormEvent) => {
@@ -461,11 +462,11 @@ function App() {
       const source = table === 'prefects' ? page === 'Head Board' ? prefects.filter(p => p.position) : prefects
         : table === 'venues' ? venues : sections;
       const columns: Record<string, string[]> = {
-        prefects: ['full_name', 'grade', 'gender', 'position', 'active'],
+        prefects: ['full_name', 'grade', 'gender', 'section_id', 'position', 'active'],
         venues: ['name', 'section_id', 'grade', 'min_prefects', 'max_prefects', 'active'],
         sections: ['name', 'head', 'co_head']
       };
-      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head', co_head: 'Co-head', min_prefects: 'Minimum', max_prefects: 'Capacity' };
+      const labels: Record<string, string> = { full_name: 'Prefect', grade: 'Grade', gender: 'Gender', section_id: 'Section', position: 'Head Board position', active: 'Active', name: 'Name', head: 'Section head prefect', co_head: 'Co-head prefect', min_prefects: 'Minimum', max_prefects: 'Capacity' };
       const rows: Row[] = table === 'prefects' ? filterRows(source as Prefect[], ['full_name', 'gender', 'position'])
         : table === 'venues' ? filterRows(source as Venue[], ['name'])
           : filterRows(source as Section[], ['name', 'head', 'co_head']);
@@ -496,7 +497,13 @@ function App() {
       const venuesNeedingPrefects = venueLoads.filter(({ venue, assigned }) => assigned === 0 || assigned < venue.min_prefects);
       const manualCandidates = selectedVenue ? prefects.filter(p =>
         (p.active || (detail?.assignments as Assignment[] ?? []).some(a => a.prefectId === p.id && a.venueId === selectedVenue))
-        && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase())) : [];
+        && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase()))
+        .sort((a, b) => {
+          const sectionId = venues.find(venue => venue.id === selectedVenue)?.section_id;
+          return Number(b.section_id === sectionId && sectionId != null) - Number(a.section_id === sectionId && sectionId != null)
+            || b.grade - a.grade || Number(b.gender === 'M') - Number(a.gender === 'M')
+            || a.full_name.localeCompare(b.full_name);
+        }) : [];
       const venueAssignments = (detail?.assignments as Assignment[] ?? []).filter(a => a.venueId === selectedVenue);
       const hasManualChanges = selectedPrefects.length !== venueAssignments.length
         || selectedPrefects.some(id => !venueAssignments.some(a => a.prefectId === id));
@@ -635,7 +642,7 @@ function App() {
         <span className="export-icon"><FileSpreadsheet size={18} /></span><span><strong>{table === 'prefects' ? 'Prefects' : 'Duty venues'}</strong><small>Choose .csv or .xlsx</small></span>
         <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e => void previewImport(table, e.target.files?.[0])} />
       </label>)}</div>
-      <div className="toolbar"><p className="muted">Prefect template includes the required Excel headers. Gender accepts Male/Female or M/F.</p>
+      <div className="toolbar"><p className="muted">Prefect template includes the required headers. Section is optional; gender accepts Male/Female or M/F.</p>
         <button className="secondary" onClick={() => void download('/templates/prefects.xlsx', 'prefects-template.xlsx')}><ArrowDownToLine size={15} />Download prefect Excel template</button></div>
       {importPreview && <div className="import-preview">
         <div className={`notice ${importPreview.errors?.length ? 'notice-warn' : 'notice-ok'}`}>
@@ -676,11 +683,11 @@ function App() {
   const dataFields = modal?.table === 'prefects'
     ? [
       ['full_name', 'Full name', 'text'], ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'],
-      ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
+      ['section_id', 'Section (optional)', 'section'], ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
     ]
     : modal?.table === 'venues'
       ? [['name', 'Venue name', 'text'], ['section_id', 'Section', 'section'], ['grade', 'Grade (optional)', 'optional-number'], ['min_prefects', 'Minimum prefects', 'number'], ['max_prefects', 'Capacity', 'number'], ['active', 'Active', 'active']]
-      : [['name', 'Section name', 'text'], ['head', 'Section head', 'text'], ['co_head', 'Co-head', 'text']];
+  : [['name', 'Section name', 'text'], ['head_prefect_id', 'Section head', 'prefect'], ['co_head_prefect_id', 'Co-head', 'prefect']];
 
   return <div className="app-shell">
     <aside className={`sidebar ${drawer ? 'open' : ''}`}>
@@ -716,6 +723,8 @@ function App() {
       <form className="modal-card" onSubmit={saveRecord}><div className="modal-head"><div><p className="eyebrow">{modal.row ? 'EDIT RECORD' : 'NEW RECORD'}</p><h3>{modal.row ? 'Update' : 'Add'} {modal.table === 'prefects' ? 'prefect' : modal.table === 'venues' ? 'venue' : 'section'}</h3></div><button type="button" className="icon-button" onClick={() => setModal(null)}><X size={18} /></button></div>
         <div className="form-stack">{dataFields.map(([key, label, type]) => <label key={key}>{label}
           {type === 'section' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">No section</option>{sections.map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select>
+            : type === 'prefect' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">None</option>{prefects.filter(prefect => prefect.active && !prefect.position
+              && Boolean(modal.row?.id) && prefect.section_id === modal.row?.id).map(prefect => <option key={prefect.id} value={prefect.id}>{prefect.full_name} · Grade {prefect.grade}</option>)}</select>
             : type === 'gender' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">Not specified</option><option value="M">Male</option><option value="F">Female</option></select>
             : type === 'position' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">No position</option><option value="head">Head Prefect</option><option value="deputy_head">Deputy Head Prefect</option><option value="games_captain">Games Captain</option><option value="deputy_games_captain">Deputy Games Captain</option></select>
               : type === 'active' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: Number(e.target.value) })}><option value={1}>Active</option><option value={0}>Inactive</option></select>

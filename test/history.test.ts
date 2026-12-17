@@ -25,7 +25,7 @@ const request = (method: string, path: string, body: any = {}) =>
 
 test('history undo, redo, rewind, audit access and role restrictions', async () => {
   assert.equal((await history('GET', new URL('https://x.test/api/history'), {}, { role: 'visitor' }, env)).status, 403);
-  const created: any = await (await writeData('POST', '/api/sections', { name: 'Science', head: 'Nimal' }, admin, env)).json();
+  const created: any = await (await writeData('POST', '/api/sections', { name: 'Science' }, admin, env)).json();
   const original = db.prepare('SELECT seq,batch_id FROM change_events').get() as any;
 
   const preview: any = await (await request('GET', `/api/history/undo/${original.batch_id}/preview`)).json();
@@ -36,15 +36,18 @@ test('history undo, redo, rewind, audit access and role restrictions', async () 
 
   const redoPreview: any = await (await request('GET', `/api/history/redo/${original.batch_id}/preview`)).json();
   assert.equal((await request('POST', `/api/history/redo/${original.batch_id}`, { version: redoPreview.version })).status, 200);
-  assert.equal((db.prepare('SELECT head FROM sections WHERE id=?').get(created.id) as any).head, 'Nimal');
+  assert.equal((db.prepare('SELECT name FROM sections WHERE id=?').get(created.id) as any).name, 'Science');
 
+  const prefect: any = await (await writeData('POST', '/api/prefects', {
+    full_name: 'Nimal', grade: 12, section_id: created.id
+  }, admin, env)).json();
   const before = db.prepare('SELECT MAX(seq) AS seq FROM change_events').get() as any;
-  await writeData('PATCH', `/api/sections/${created.id}`, { head: 'Amaya' }, admin, env);
+  await writeData('PATCH', `/api/sections/${created.id}`, { head_prefect_id: prefect.id }, admin, env);
   const rewindPreview: any = await (await request('GET', `/api/history/rewind/preview?before=${before.seq}`)).json();
   assert.equal(rewindPreview.changes, 1);
   assert.deepEqual(rewindPreview.conflicts, []);
   assert.equal((await request('POST', '/api/history/rewind', { before: before.seq, version: rewindPreview.version })).status, 200);
-  assert.equal((db.prepare('SELECT head FROM sections WHERE id=?').get(created.id) as any).head, 'Nimal');
+  assert.equal((db.prepare('SELECT head_prefect_id FROM sections WHERE id=?').get(created.id) as any).head_prefect_id, null);
 
   const rows: any[] = await (await request('GET', '/api/history')).json();
   assert.ok(rows.some(row => row.category === 'rewind'));

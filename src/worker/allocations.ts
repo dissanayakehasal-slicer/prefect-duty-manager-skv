@@ -7,8 +7,8 @@ const HEAD = `INSERT INTO change_events (batch_id,user_id,category,table_name,re
 async function load(env: any, id: string) {
   const people = await all(env, 'SELECT * FROM prefects');
   const places = await all(env, 'SELECT v.*, s.name AS section FROM venues v LEFT JOIN sections s ON s.id=v.section_id');
-  const prefects = people.map(p => ({ ...p, name: p.full_name, active: !!p.active }));
-  const venues = places.map(v => ({ ...v, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
+  const prefects = people.map(p => ({ ...p, name: p.full_name, sectionId: p.section_id, active: !!p.active }));
+  const venues = places.map(v => ({ ...v, sectionId: v.section_id, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
   const assignments: Assignment[] = await all(env,
     'SELECT venue_id AS venueId, prefect_id AS prefectId, source FROM assignments WHERE allocation_id=? ORDER BY venue_id, prefect_id', id);
   return { prefects, venues, assignments };

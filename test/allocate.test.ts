@@ -24,6 +24,16 @@ test('gaps mode keeps manual work and stops at minimum', () => {
 });
 test('full mode never exceeds maximum', () =>
   assert.equal(allocate([p('a', 11), p('b', 11), p('c', 11)], [v('6C', 6, 1, 2)], [], 'full').proposed.length, 2));
+test('prefers prefects from the venue section, then seniority and male gender', () => {
+  const venue = { ...v('science-hall', null), sectionId: 'science' };
+  const result = allocate([
+    p('arts-senior', 13, { sectionId: 'arts', gender: 'M' }),
+    p('science-junior', 11, { sectionId: 'science', gender: 'M' }),
+    p('science-senior-female', 12, { sectionId: 'science', gender: 'F' }),
+    p('science-senior-male', 12, { sectionId: 'science', gender: 'M' })
+  ], [venue], [], 'gaps');
+  assert.deepEqual(pairs(result), ['science-hall:science-senior-male']);
+});
 test('manual violations are reported', () => {
   const codes = validate([p('a', 8), p('b', 11)], [v('9C', 9, 1, 1)],
     [{ venueId: '9C', prefectId: 'a', source: 'manual' }, { venueId: '9C', prefectId: 'b', source: 'manual' }]).map(i => i.code);

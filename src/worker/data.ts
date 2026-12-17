@@ -6,10 +6,11 @@ const int = (a: number, b: number): Check => v => Number.isInteger(v) && v >= a 
 const flag = int(0, 1);
 export const TABLES: Record<string, Record<string, [Check, unknown?]>> = { // column: [check, default]
   prefects: { full_name: [text], grade: [int(1, 13)], gender: [v => v === null || ['M', 'F'].includes(v), null],
+    section_id: [optText, null],
     position: [v => v === null || ['head', 'deputy_head', 'games_captain', 'deputy_games_captain'].includes(v), null], active: [flag, 1] },
   venues: { name: [text], section_id: [optText, null], grade: [v => v === null || int(1, 13)(v), null],
     min_prefects: [int(0, 100)], max_prefects: [int(0, 100)], active: [flag, 1] },
-  sections: { name: [text], head: [optText, null], co_head: [optText, null] }
+  sections: { name: [text], head_prefect_id: [optText, null], co_head_prefect_id: [optText, null] }
 };
 export const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -38,6 +39,23 @@ export async function writeData(method: string, path: string, body: any, me: { i
       if (!spec[c][0](row[c])) return reply({ error: `Invalid ${c}` }, 400);
     }
     if (table === 'venues' && row.max_prefects < row.min_prefects) return reply({ error: 'Maximum is below minimum' }, 400);
+    if (table === 'prefects' && row.section_id
+      && !await env.DB.prepare('SELECT 1 FROM sections WHERE id=?').bind(row.section_id).first())
+      return reply({ error: 'Invalid section_id' }, 400);
+    if (table === 'sections') {
+      for (const field of ['head_prefect_id', 'co_head_prefect_id']) {
+        if (!row[field]) continue;
+        const prefect = await env.DB.prepare('SELECT section_id,position,active FROM prefects WHERE id=?').bind(row[field]).first();
+        if (!prefect || prefect.section_id !== rowId || !prefect.active || prefect.position)
+          return reply({ error: 'Section heads must be active prefects assigned to this section' }, 400);
+      }
+    }
+    if (table === 'prefects' && (current?.section_id !== row.section_id || !row.active || row.position)) {
+      const leadRole = await env.DB.prepare(
+        'SELECT 1 FROM sections WHERE head_prefect_id=? OR co_head_prefect_id=? LIMIT 1'
+      ).bind(rowId, rowId).first();
+      if (leadRole) return reply({ error: 'Change this prefect’s section head role before moving, deactivating, or promoting them' }, 409);
+    }
   }
   const values = cols.map(c => row[c]);
   const batchId = crypto.randomUUID();

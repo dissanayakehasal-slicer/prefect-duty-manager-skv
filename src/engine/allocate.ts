@@ -1,5 +1,5 @@
-export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null };
-export type Venue = { id: string; name: string; grade: number | null; min: number; max: number; active: boolean };
+export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null; gender?: 'M' | 'F' | null; sectionId?: string | null };
+export type Venue = { id: string; name: string; grade: number | null; min: number; max: number; active: boolean; sectionId?: string | null };
 export type Assignment = { venueId: string; prefectId: string; source: 'manual' | 'auto' };
 export type Issue = { severity: 'critical' | 'warning' | 'info'; code: string; message: string; fix: string; venueId?: string; prefectId?: string };
 
@@ -14,12 +14,22 @@ export const eligible = (p: Prefect, v: Venue, top: number) =>
 export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignment[], mode: 'full' | 'gaps') {
   const top = highestGrade(prefects);
   const used = new Set(existing.map(a => a.prefectId));
-  const pool = prefects.filter(p => p.active && !p.position && !used.has(p.id))
-    .sort((a, b) => b.grade - a.grade || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const pool = prefects.filter(p => p.active && !p.position && !used.has(p.id));
   const open = venues.filter(v => v.active)
     .sort((a, b) => (b.grade ?? 0) - (a.grade ?? 0) || a.name.localeCompare(b.name));
   const count = new Map(open.map(v => [v.id, existing.filter(a => a.venueId === v.id).length]));
   const proposed: Assignment[] = [];
+  const priority = (a: Prefect, b: Prefect, venue: Venue) =>
+    Number(b.sectionId === venue.sectionId && venue.sectionId != null) -
+      Number(a.sectionId === venue.sectionId && venue.sectionId != null)
+    || b.grade - a.grade
+    || Number(b.gender === 'M') - Number(a.gender === 'M')
+    || a.name.localeCompare(b.name)
+    || a.id.localeCompare(b.id);
+  const bestIndex = (venue: Venue) => pool
+    .map((prefect, index) => ({ prefect, index }))
+    .filter(({ prefect }) => eligible(prefect, venue, top))
+    .sort((a, b) => priority(a.prefect, b.prefect, venue))[0]?.index;
   const place = (i: number, v: Venue) => {
     const [p] = pool.splice(i, 1);
     proposed.push({ venueId: v.id, prefectId: p.id, source: 'auto' });
@@ -29,16 +39,28 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
   // Most restrictive venue first: fills the largest possible number of minimum places.
   for (const v of open) {
     while (count.get(v.id)! < Math.min(v.min, v.max)) {
-      const i = pool.findIndex(p => eligible(p, v, top));
-      if (i < 0) break;
+      const i = bestIndex(v);
+      if (i === undefined) break;
       place(i, v);
     }
   }
   if (mode === 'full') {
-    for (let i = 0; i < pool.length; ) {
-      const [v] = open.filter(v => count.get(v.id)! < v.max && eligible(pool[i], v, top))
-        .sort((a, b) => count.get(a.id)! / a.max - count.get(b.id)! / b.max);
-      if (v) place(i, v); else i++;
+    while (pool.length) {
+      const choices = open.filter(v => count.get(v.id)! < v.max)
+        .map(v => ({ venue: v, prefectIndex: bestIndex(v) }))
+        .filter(choice => choice.prefectIndex !== undefined)
+        .sort((a, b) => {
+          const aPrefect = pool[a.prefectIndex!], bPrefect = pool[b.prefectIndex!];
+          return Number(bPrefect.sectionId === b.venue.sectionId && b.venue.sectionId != null)
+            - Number(aPrefect.sectionId === a.venue.sectionId && a.venue.sectionId != null)
+            || bPrefect.grade - aPrefect.grade
+            || Number(bPrefect.gender === 'M') - Number(aPrefect.gender === 'M')
+            || count.get(a.venue.id)! / a.venue.max - count.get(b.venue.id)! / b.venue.max
+            || a.venue.name.localeCompare(b.venue.name);
+        });
+      if (!choices.length) break;
+      const { venue, prefectIndex } = choices[0];
+      place(prefectIndex!, venue);
     }
   }
   const vacancies = open.map(v => ({ venueId: v.id, missing: Math.max(0, v.min - count.get(v.id)!) })).filter(x => x.missing);

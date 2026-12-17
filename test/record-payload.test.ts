@@ -12,11 +12,12 @@ test('prefect edit payload only contains supported editable fields', () => {
     position: '',
     active: 1,
     class: 'Legacy Class',
-    section_id: 'Legacy Section'
+    section_id: 'science'
   }), {
     full_name: 'Sample Prefect',
     grade: 12,
     gender: null,
+    section_id: 'science',
     position: null,
     active: 1
   });
@@ -38,5 +39,20 @@ test('optional venue fields are normalized for the API', () => {
     min_prefects: 0,
     max_prefects: 1,
     active: 1
+  });
+});
+
+test('section payloads use linked prefect identities, not legacy free-text names', () => {
+  assert.deepEqual(recordPayload('sections', {
+    id: 'section-id',
+    name: 'Science',
+    head: 'Legacy free-text',
+    co_head: 'Legacy free-text',
+    head_prefect_id: 'prefect-1',
+    co_head_prefect_id: ''
+  }), {
+    name: 'Science',
+    head_prefect_id: 'prefect-1',
+    co_head_prefect_id: null
   });
 });

@@ -55,12 +55,13 @@ test('settings and CSV import/export', async () => {
   assert.equal(count(), 1001);
 });
 
-test('prefect fields exclude class and prefect section throughout CRUD and import/export', async () => {
+test('prefect section links support grouping and section leads', async () => {
   const prefectColumns = db.prepare('PRAGMA table_info(prefects)').all().map((column: any) => column.name);
   assert.ok(!prefectColumns.includes('class'));
-  assert.ok(!prefectColumns.includes('section_id'));
+  assert.ok(prefectColumns.includes('section_id'));
+  db.prepare("INSERT INTO sections (id,name) VALUES ('science','Science')").run();
   const created: any = await (await writeData('POST', '/api/prefects', {
-    full_name: 'Gender Test Prefect', grade: 10, gender: 'F'
+    full_name: 'Gender Test Prefect', grade: 10, gender: 'F', section_id: 'science'
   }, admin, env)).json();
   assert.ok(created.id);
   assert.equal(db.prepare('SELECT gender FROM prefects WHERE id=?').get(created.id)?.gender, 'F');
@@ -69,7 +70,7 @@ test('prefect fields exclude class and prefect section throughout CRUD and impor
     full_name: 'Legacy Fields Prefect', grade: 10, class: 'A'
   }, admin, env)).status, 400);
   assert.equal((await writeData('POST', '/api/prefects', {
-    full_name: 'Legacy Section Prefect', grade: 10, section_id: 's'
+    full_name: 'Invalid Section Prefect', grade: 10, section_id: 'missing-section'
   }, admin, env)).status, 400);
   assert.equal((await writeData('POST', '/api/prefects', {
     full_name: 'Invalid Gender Prefect', grade: 10, gender: 'female'
@@ -79,20 +80,32 @@ test('prefect fields exclude class and prefect section throughout CRUD and impor
   assert.equal(JSON.parse(event.before_json).gender, 'F');
   assert.equal(JSON.parse(event.after_json).gender, 'M');
 
-  const csv = 'full_name,grade,gender,class,section\nCSV Female,10,F,A,\nCSV Male,11,M,B,';
+  assert.equal((await writeData('PATCH', '/api/sections/science', {
+    head_prefect_id: created.id
+  }, admin, env)).status, 200);
+  assert.equal(db.prepare("SELECT head_prefect_id FROM sections WHERE id='science'").get()?.head_prefect_id, created.id);
+  assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { section_id: null }, admin, env)).status, 409);
+  assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { active: 0 }, admin, env)).status, 409);
+
+  const csv = 'full_name,grade,gender,class,section\nCSV Female,10,F,A,Science\nCSV Male,11,M,B,';
   const preview: any = await (await importCsv('prefects', { csv }, admin, env)).json();
   assert.equal(preview.rows[0].gender, 'F');
   assert.equal(preview.rows[1].gender, 'M');
   assert.ok(!('class' in preview.rows[0]));
-  assert.ok(!('section_id' in preview.rows[0]));
+  assert.equal(preview.rows[0].section_id, 'science');
   assert.equal((await importCsv('prefects', { csv, confirm: true }, admin, env)).status, 201);
+  const independent: any = await (await importCsv('venues', {
+    csv: 'name,grade,min_prefects,max_prefects\nIndependent Gate,,0,1'
+  }, admin, env)).json();
+  assert.equal(independent.rows[0].section_id, null);
   const exported = await (await exportCsv('prefects', admin, env)).text();
-  assert.match(exported.split('\r\n')[0], /^full_name,grade,gender$/);
+  assert.match(exported.split('\r\n')[0], /^full_name,grade,gender,section$/);
   assert.ok(exported.includes('"CSV Female","10","Female"'));
+  assert.ok(exported.includes('"CSV Female","10","Female","Science"'));
   assert.ok(exported.includes('"CSV Male","11","Male"'));
 
   const duplicate: any = await (await importCsv('prefects', {
-    csv: 'full_name,grade,class,section\nCSV Female,10,Z,Arts'
+    csv: 'full_name,grade,class,section\nCSV Female,10,Z,Science'
   }, admin, env)).json();
   assert.deepEqual(duplicate.errors, [{ line: 2, error: 'Duplicate' }]);
 
@@ -108,9 +121,8 @@ test('prefect fields exclude class and prefect section throughout CRUD and impor
   const historyRows: any[] = await (await historyRequest('GET', '/api/history')).json();
   const legacyEvent = historyRows.find(row => row.batch_id === 'legacy-prefect-batch');
   assert.ok(!legacyEvent.after_json.includes('OldClass'));
-  assert.ok(!legacyEvent.after_json.includes('old-section'));
   const undo: any = await (await historyRequest('GET', '/api/history/undo/legacy-prefect-batch/preview')).json();
   assert.ok(!('class' in undo.changes[0].before));
-  assert.ok(!('section_id' in undo.changes[0].before));
+  assert.equal(undo.changes[0].before.section_id, 'old-section');
   assert.equal((await historyRequest('POST', '/api/history/undo/legacy-prefect-batch', { version: undo.version })).status, 409);
 });

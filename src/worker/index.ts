@@ -158,7 +158,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'GET' && /^\/api\/(prefects|venues|sections)\b/.test(url.pathname)) return writeData(req.method, url.pathname, body, me, env);
   const list = /^GET \/api\/(prefects|venues|sections)$/.exec(route)?.[1]; // every role may read
   if (list === 'prefects')
-    return json((await env.DB.prepare('SELECT id,full_name,grade,gender,position,active,created_at FROM prefects').all()).results);
+    return json((await env.DB.prepare('SELECT id,full_name,grade,gender,section_id,position,active,created_at FROM prefects').all()).results);
+  if (list === 'sections')
+    return json((await env.DB.prepare(`SELECT s.id,s.name,s.head_prefect_id,s.co_head_prefect_id,
+      h.full_name AS head,c.full_name AS co_head
+      FROM sections s
+      LEFT JOIN prefects h ON h.id=s.head_prefect_id
+      LEFT JOIN prefects c ON c.id=s.co_head_prefect_id
+      ORDER BY s.name`).all()).results);
   if (list) return json((await env.DB.prepare(`SELECT * FROM ${list}`).all()).results);
 
   if (url.pathname.startsWith('/api/allocations')) return allocations(req.method, url.pathname, body, me, env);
