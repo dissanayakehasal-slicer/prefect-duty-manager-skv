@@ -45,7 +45,7 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
   for (const leader of leaders) {
     const prefectIndex = pool.findIndex(p => p.id === leader.id);
     const venue = open.filter(v => v.sectionId === leader.sectionId
-      && count.get(v.id)! < v.max && eligible(leader, v, top))
+      && count.get(v.id)! < v.max)
       .sort((a, b) =>
         Number(count.get(a.id)! >= a.min) - Number(count.get(b.id)! >= b.min)
         || count.get(a.id)! / a.max - count.get(b.id)! / b.max

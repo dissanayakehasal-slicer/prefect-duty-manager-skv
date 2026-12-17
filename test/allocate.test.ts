@@ -42,6 +42,15 @@ test('prioritizes an eligible section head for a venue in their section', () => 
   ], [venue], [], 'gaps');
   assert.deepEqual(pairs(result), ['science-hall:section-head']);
 });
+test('auto-assigns a linked section head in their section when normal grade eligibility would exclude them', () => {
+  const venue = { ...v('science-hall', 7), sectionId: 'science' };
+  const result = allocate([
+    p('section-head', 7, { sectionId: 'science', sectionHead: true }),
+    p('other-prefect', 8, { sectionId: 'science' })
+  ], [venue], [], 'gaps');
+  assert.deepEqual(pairs(result), ['science-hall:section-head']);
+  assert.deepEqual(result.unassignedSectionHeads, []);
+});
 test('gaps assigns both section leaders beyond a met minimum without displacing anyone', () => {
   const venue = { ...v('science-hall', 6, 1, 3), sectionId: 'science' };
   const existing = [{ venueId: venue.id, prefectId: 'member', source: 'manual' as const }];

@@ -141,14 +141,13 @@ test('auto preview prioritizes a linked section head in their own section', asyn
   db.exec(`INSERT INTO sections (id,name) VALUES ('leader-section','Leader section');
     INSERT INTO prefects (id,full_name,grade) VALUES
       ('section-member','Senior member',13),
-      ('section-lead','Section head',11),
-      ('section-co-lead','Section co-head',10);
+      ('section-lead','Section head',7),
+      ('section-co-lead','Section co-head',7);
     UPDATE sections SET head_prefect_id='section-lead',co_head_prefect_id='section-co-lead' WHERE id='leader-section';
     INSERT INTO venues (id,name,section_id,grade,min_prefects,max_prefects)
-      VALUES ('leader-venue','Leader venue','leader-section',6,1,2);`);
+      VALUES ('leader-venue','Leader venue','leader-section',7,1,2);`);
   const { id } = await call('', { academic_year: '2028', term: '2' });
   const preview = await call(`/${id}/preview`, { mode: 'gaps' });
-  assert.equal(preview.proposed.find((assignment: any) => assignment.venueId === 'leader-venue')?.prefectId, 'section-lead');
   assert.deepEqual(preview.proposed.filter((assignment: any) => assignment.venueId === 'leader-venue')
     .map((assignment: any) => assignment.prefectId).sort(), ['section-co-lead', 'section-lead']);
   assert.deepEqual(preview.unassignedSectionHeads, []);
