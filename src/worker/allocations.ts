@@ -6,12 +6,35 @@ const HEAD = `INSERT INTO change_events (batch_id,user_id,category,table_name,re
 
 async function load(env: any, id: string) {
   const people = await all(env, 'SELECT * FROM prefects');
+  const leaders = await all(env, 'SELECT head_prefect_id,co_head_prefect_id FROM sections');
+  const leadIds = new Set(leaders.flatMap(section => [section.head_prefect_id, section.co_head_prefect_id].filter(Boolean)));
   const places = await all(env, 'SELECT v.*, s.name AS section FROM venues v LEFT JOIN sections s ON s.id=v.section_id');
-  const prefects = people.map(p => ({ ...p, name: p.full_name, sectionId: p.section_id, active: !!p.active }));
+  const prefects = people.map(p => ({
+    ...p, name: p.full_name, sectionId: p.section_id, active: !!p.active, sectionHead: leadIds.has(p.id)
+  }));
   const venues = places.map(v => ({ ...v, sectionId: v.section_id, min: v.min_prefects, max: v.max_prefects, active: !!v.active }));
   const assignments: Assignment[] = await all(env,
     'SELECT venue_id AS "venueId", prefect_id AS "prefectId", source FROM assignments WHERE allocation_id=? ORDER BY venue_id, prefect_id', id);
   return { prefects, venues, assignments };
+}
+
+function makeSnapshot(al: any, school: any[], prefects: any[], venues: any[], assignments: Assignment[]) {
+  const pick = (p: any) => ({ name: p.name, grade: p.grade, gender: p.gender, position: p.position });
+  const unfilled_venues = venues.filter(v => v.active).map(v => {
+    const assigned = assignments.filter(a => a.venueId === v.id).length;
+    return { venue: v.name, section: v.section, minimum: v.min, assigned, missing: Math.max(0, v.min - assigned) };
+  }).filter(v => v.missing > 0);
+  return {
+    academic_year: al.academic_year,
+    term: al.term,
+    settings: school,
+    head_board: prefects.filter(p => p.position && p.active).map(pick),
+    unfilled_venues,
+    duties: assignments.map(a => {
+      const v = venues.find(x => x.id === a.venueId)!;
+      return { venue: v.name, section: v.section, source: a.source, ...pick(prefects.find(x => x.id === a.prefectId)) };
+    })
+  };
 }
 
 export async function allocations(method: string, path: string, body: any, me: any, env: any) {
@@ -33,7 +56,10 @@ export async function allocations(method: string, path: string, body: any, me: a
   const { prefects, venues, assignments } = await load(env, id);
   if (method === 'GET' && !action) return reply({ ...al, assignments, issues: validate(prefects, venues, assignments) });
   if (method !== 'POST' || !action) return reply({ error: 'Not found' }, 404);
-  if (al.status !== 'draft') return reply({ error: 'This duty list is confirmed and cannot be changed' }, 409);
+  if (!['draft', 'confirmed'].includes(al.status))
+    return reply({ error: 'This duty list cannot be changed in its current state' }, 409);
+  if (action === 'confirm' && al.status !== 'draft')
+    return reply({ error: 'This duty list is already confirmed' }, 409);
   const stale = () => reply({ error: 'Someone else changed this. Reload and preview again.' }, 409);
 
   if (action === 'preview' || action === 'apply') {
@@ -68,27 +94,27 @@ export async function allocations(method: string, path: string, body: any, me: a
     const blocking = validate(prefects, venues, assignments).filter(i => blockingCodes.has(i.code));
     if (blocking.length) return reply({ error: 'Resolve assignment conflicts before confirming', issues: blocking }, 409);
     const school = await all(env, 'SELECT * FROM settings');
-    const pick = (p: any) => ({ name: p.name, grade: p.grade, gender: p.gender, position: p.position });
-    const unfilled_venues = venues.filter(v => v.active).map(v => {
-      const assigned = assignments.filter(a => a.venueId === v.id).length;
-      return { venue: v.name, section: v.section, minimum: v.min, assigned, missing: Math.max(0, v.min - assigned) };
-    }).filter(v => v.missing > 0);
-    const snapshot = { academic_year: al.academic_year, term: al.term, settings: school,
-      head_board: prefects.filter(p => p.position && p.active).map(pick),
-      unfilled_venues,
-      duties: assignments.map(a => { const v = venues.find(x => x.id === a.venueId)!;
-        return { venue: v.name, section: v.section, source: a.source, ...pick(prefects.find(x => x.id === a.prefectId)) }; }) };
+    const snapshot = makeSnapshot(al, school, prefects, venues, assignments);
     extra.push(env.DB.prepare("UPDATE allocations SET status='confirmed' WHERE id=?").bind(id),
-      env.DB.prepare('INSERT INTO allocation_snapshots (id,allocation_id,data_json,created_by) VALUES (?,?,?,?)').bind(crypto.randomUUID(), id, JSON.stringify(snapshot), me.id),
+      env.DB.prepare('INSERT INTO allocation_snapshots (id,allocation_id,allocation_version,data_json,created_by) VALUES (?,?,?,?,?)')
+        .bind(crypto.randomUUID(), id, al.version + 1, JSON.stringify(snapshot), me.id),
       env.DB.prepare(HEAD).bind(batch, me.id, 'allocations', id, '{"status":"draft"}', '{"status":"confirmed"}'));
+  }
+
+  if (al.status === 'confirmed') {
+    const updatedAssignments = assignments.filter(a => !remove.includes(a)).concat(add);
+    const school = await all(env, 'SELECT * FROM settings');
+    const snapshot = makeSnapshot(al, school, prefects, venues, updatedAssignments);
+    extra.push(env.DB.prepare(
+      'INSERT INTO allocation_snapshots (id,allocation_id,allocation_version,data_json,created_by) VALUES (?,?,?,?,?)'
+    ).bind(crypto.randomUUID(), id, al.version + 1, JSON.stringify(snapshot), me.id));
   }
 
   const log = (a: Assignment, gone: boolean) => env.DB.prepare(HEAD).bind(batch, me.id, 'assignments', `${id}:${a.venueId}:${a.prefectId}`,
     gone ? JSON.stringify(a) : null, gone ? null : JSON.stringify(a));
   try {
     await env.DB.batch([
-      // A stale version yields NULL, which fails NOT NULL and rolls back the whole batch.
-      env.DB.prepare("UPDATE allocations SET version=CASE WHEN version=? AND status='draft' THEN version+1 END WHERE id=?").bind(al.version, id),
+      env.DB.prepare("UPDATE allocations SET version=CASE WHEN version=? AND status IN ('draft','confirmed') THEN version+1 END WHERE id=?").bind(al.version, id),
       ...remove.flatMap(a => [env.DB.prepare('DELETE FROM assignments WHERE allocation_id=? AND venue_id=? AND prefect_id=?').bind(id, a.venueId, a.prefectId), log(a, true)]),
       ...add.flatMap(a => [env.DB.prepare('INSERT INTO assignments VALUES (?,?,?,?)').bind(id, a.venueId, a.prefectId, a.source), log(a, false)]),
       ...extra]);

@@ -44,6 +44,7 @@ Before deploying schema updates to an existing database, apply these files in or
 
 1. [`schema/migrations/0001_remove_prefect_class_section.sql`](./schema/migrations/0001_remove_prefect_class_section.sql) permanently drops the prefect `class` and old prefect-to-section values.
 2. [`schema/migrations/0002_prefect_sections.sql`](./schema/migrations/0002_prefect_sections.sql) adds an optional prefect-to-section link and section-head/co-head links to prefect records, using the existing ID column types. If legacy section-head name columns exist, a name is linked automatically only when it matches exactly one eligible prefect. Otherwise, select links in the Sections and Prefects screens or populate prefect sections using the Excel `section` column.
+3. [`schema/migrations/0003_allocation_snapshot_versions.sql`](./schema/migrations/0003_allocation_snapshot_versions.sql) adds an ordering version to saved duty snapshots so edits to confirmed lists preserve older snapshots while making the newest export unambiguous.
 
 The class field remains removed. Section membership is reintroduced as requested for section-aware duty assignment; old prefect-section values removed by migration 0001 cannot be recovered automatically. Venues may still have no section. Existing immutable audit and saved-duty history remains stored.
 

@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE TABLE IF NOT EXISTS allocation_snapshots (
   id TEXT PRIMARY KEY,
   allocation_id TEXT NOT NULL REFERENCES allocations(id),
+  allocation_version INTEGER NOT NULL DEFAULT 0,
   data_json TEXT NOT NULL,
   created_by TEXT NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')

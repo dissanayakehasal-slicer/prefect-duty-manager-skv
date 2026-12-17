@@ -122,7 +122,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
   const savedDuty = /^GET \/api\/allocations\/([\w-]+)\/(snapshot|export\.csv)$/.exec(route);
   if (savedDuty) {
     const saved = await env.DB.prepare(
-      'SELECT data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY created_at DESC LIMIT 1'
+      'SELECT data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY allocation_version DESC,created_at DESC LIMIT 1'
     ).bind(savedDuty[1]).first();
     if (!saved) return json({ error: 'Confirmed duty snapshot not found' }, 404);
     const snapshot = JSON.parse(saved.data_json);

@@ -34,6 +34,14 @@ test('prefers prefects from the venue section, then seniority and male gender', 
   ], [venue], [], 'gaps');
   assert.deepEqual(pairs(result), ['science-hall:science-senior-male']);
 });
+test('prioritizes an eligible section head for a venue in their section', () => {
+  const venue = { ...v('science-hall', 6), sectionId: 'science' };
+  const result = allocate([
+    p('senior-member', 13, { sectionId: 'science' }),
+    p('section-head', 11, { sectionId: 'science', sectionHead: true })
+  ], [venue], [], 'gaps');
+  assert.deepEqual(pairs(result), ['science-hall:section-head']);
+});
 test('manual violations are reported', () => {
   const codes = validate([p('a', 8), p('b', 11)], [v('9C', 9, 1, 1)],
     [{ venueId: '9C', prefectId: 'a', source: 'manual' }, { venueId: '9C', prefectId: 'b', source: 'manual' }]).map(i => i.code);

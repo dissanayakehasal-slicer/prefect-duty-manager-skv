@@ -1,0 +1,4 @@
+BEGIN;
+ALTER TABLE allocation_snapshots
+  ADD COLUMN IF NOT EXISTS allocation_version INTEGER NOT NULL DEFAULT 0;
+COMMIT;

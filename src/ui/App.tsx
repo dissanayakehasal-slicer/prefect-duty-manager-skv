@@ -269,13 +269,17 @@ function App() {
   };
   const applyPreview = async () => {
     if (!preview || !selectedId) return;
+    const confirmed = detail?.status === 'confirmed';
+    if (confirmed && !window.confirm('Apply these changes to the confirmed duty list? The current PDF will update, and its earlier snapshots and history will be preserved.')) return;
     try {
       await api(`/allocations/${selectedId}/apply`, json('POST', { mode: autoMode, version: preview.version, proposed: preview.proposed }));
-      setPreview(null); await reloadDetail(); await reload(); notify('Assignment preview applied');
+      setPreview(null); await reloadDetail(); await reload(); notify(confirmed ? 'Confirmed duty list updated' : 'Assignment preview applied');
     } catch (e) { setError((e as Error).message); }
   };
   const saveManual = async () => {
     if (!detail || !selectedVenue) return;
+    const confirmed = detail.status === 'confirmed';
+    if (confirmed && !window.confirm('Save these changes to the confirmed duty list? The current PDF will update, and its earlier snapshots and history will be preserved.')) return;
     const current = (detail.assignments as Assignment[]).filter(a => a.venueId === selectedVenue).map(a => a.prefectId);
     const add = selectedPrefects.filter(id => !current.includes(id));
     const remove = current.filter(id => !selectedPrefects.includes(id));
@@ -290,7 +294,7 @@ function App() {
         if (!window.confirm(`${(error as Error).message}. Assign anyway and keep the validation warning?`)) return;
         await api(`/allocations/${selectedId}/assign`, json('POST', { ...request, override: true }));
       }
-      await reloadDetail(); await reload(); notify('Manual assignments saved');
+      await reloadDetail(); await reload(); notify(confirmed ? 'Confirmed duty list updated' : 'Manual assignments saved');
     } catch (e) { setError((e as Error).message); }
   };
   const confirmAllocation = async () => {
@@ -490,6 +494,8 @@ function App() {
     if (['Duty Allocation', 'Automatic Assignment', 'Validation Centre'].includes(page)) {
       const blockingCodes = new Set(['missing_record', 'inactive_prefect', 'leadership', 'overstaffed', 'duplicate']);
       const confirmBlockers = allocationIssues.filter((issue: Row) => blockingCodes.has(issue.code));
+      const sectionHeadIds = new Set(sections.flatMap(section =>
+        [section.head_prefect_id, section.co_head_prefect_id].filter((id): id is string => typeof id === 'string' && id.length > 0)));
       const venueLoads = venues.filter(v => v.active).map(venue => ({
         venue,
         assigned: (detail?.assignments as Assignment[] ?? []).filter(a => a.venueId === venue.id).length
@@ -500,7 +506,10 @@ function App() {
         && `${p.full_name} ${p.grade}`.toLowerCase().includes(query.toLowerCase()))
         .sort((a, b) => {
           const sectionId = venues.find(venue => venue.id === selectedVenue)?.section_id;
-          return Number(b.section_id === sectionId && sectionId != null) - Number(a.section_id === sectionId && sectionId != null)
+          const aHead = sectionHeadIds.has(a.id) && a.section_id === sectionId && sectionId != null;
+          const bHead = sectionHeadIds.has(b.id) && b.section_id === sectionId && sectionId != null;
+          return Number(bHead) - Number(aHead)
+            || Number(b.section_id === sectionId && sectionId != null) - Number(a.section_id === sectionId && sectionId != null)
             || b.grade - a.grade || Number(b.gender === 'M') - Number(a.gender === 'M')
             || a.full_name.localeCompare(b.full_name);
         }) : [];
@@ -517,26 +526,27 @@ function App() {
           <div className="panel-head"><div><h3>{detail.academic_year} · Term {detail.term}</h3><p className="muted">{detail.status} · Version {detail.version}</p></div>
             {detail.status === 'draft' && canAllocate(me.role) && <button className="primary" onClick={() => void confirmAllocation()}><Check size={16} />{allocationIssues.length && !confirmBlockers.length ? 'Confirm with issues' : 'Confirm duty list'}</button>}
           </div>
-          {detail.status === 'draft' && <div className="notice notice-info">Draft changes are saved as you make them. You can confirm with unfilled venues; confirming locks the list.</div>}
+          {detail.status === 'draft' && <div className="notice notice-info">Draft changes are saved as you make them. You can confirm with unfilled venues.</div>}
+          {detail.status === 'confirmed' && canAllocate(me.role) && <div className="notice notice-info">Edits to this confirmed list save immediately. Its current PDF is updated while earlier snapshots and change history are preserved.</div>}
           {page === 'Automatic Assignment' && <div className="subpanel">
             <div className="toolbar"><label className="compact-label">Assignment mode<select value={autoMode} onChange={e => { setAutoMode(e.target.value as 'full' | 'gaps'); setPreview(null); }}><option value="full">Automatic assignment</option><option value="gaps">Auto Fill Gaps</option></select></label>
-              <button className="primary" disabled={!canAllocate(me.role) || detail.status !== 'draft'} onClick={() => void makePreview()}>Preview assignment</button></div>
+              <button className="primary" disabled={!canAllocate(me.role) || detail.status === 'archived'} onClick={() => void makePreview()}>Preview assignment</button></div>
             {preview && <><div className="notice notice-info">Preview: {preview.proposed.length} proposed assignments, {preview.vacancies.length} vacancies. No changes are saved yet.</div>
               <PreviewRows rows={preview.proposed} prefects={prefects} venues={venues} />
-              {canAllocate(me.role) && <button className="primary" disabled={detail.version !== preview.version} onClick={() => void applyPreview()}>Confirm and apply preview</button>}
+              {canAllocate(me.role) && <button className="primary" disabled={detail.status === 'archived' || detail.version !== preview.version} onClick={() => void applyPreview()}>{detail.status === 'confirmed' ? 'Apply changes to confirmed list' : 'Confirm and apply preview'}</button>}
             </>}
           </div>}
           {page === 'Validation Centre' && <div className="issue-list">
             {!allocationIssues.length && <div className="notice notice-ok"><Check size={16} />No validation issues.</div>}
             {allocationIssues.map((issue: Row, i: number) => <div className={`issue ${issue.severity}`} key={`${issue.code}-${i}`}><AlertTriangle size={17} /><div><strong>{issue.message}</strong><p>{issue.fix ?? 'Review the affected assignment.'}</p></div><span className="pill">{issue.severity}</span>
-              {canAllocate(me.role) && detail.status === 'draft' && ['empty', 'understaffed'].includes(issue.code) && issue.venueId && <button className="secondary" onClick={() => openManualAssignment(issue.venueId)}>Assign prefects</button>}
+              {canAllocate(me.role) && detail.status !== 'archived' && ['empty', 'understaffed'].includes(issue.code) && issue.venueId && <button className="secondary" onClick={() => openManualAssignment(issue.venueId)}>Assign prefects</button>}
             </div>)}
           </div>}
           {page === 'Duty Allocation' && <div className="allocation-workspace">
             <div className="panel-inner"><div className="panel-head"><div><h4>Assignments</h4><p className="muted">{detail.assignments.length} prefects assigned</p></div><span className={`pill ${detail.status === 'confirmed' ? 'green' : 'amber'}`}>{detail.status}</span></div>
               {venuesNeedingPrefects.length > 0 && <div className="subpanel vacancy-panel">
                 <div><h4>Venues needing prefects</h4><p className="muted">Choose a venue to manually select available prefects.</p></div>
-                <div className="quick-actions">{venuesNeedingPrefects.map(({ venue, assigned }) => <button key={venue.id} disabled={detail.status !== 'draft' || !canAllocate(me.role)} onClick={() => openManualAssignment(venue.id)}>
+                <div className="quick-actions">{venuesNeedingPrefects.map(({ venue, assigned }) => <button key={venue.id} disabled={detail.status === 'archived' || !canAllocate(me.role)} onClick={() => openManualAssignment(venue.id)}>
                   <Building2 size={16} /><span>{venue.name}<small>{assigned} / {venue.max_prefects} assigned</small></span><strong>Assign prefects</strong><ChevronRight size={14} />
                 </button>)}</div>
               </div>}
@@ -547,7 +557,7 @@ function App() {
                 })}
               </tbody></table>{!detail.assignments.length && <Empty title="No assignments yet" message="Add prefects manually or use Automatic Assignment." />}</div>
             </div>
-            {canAllocate(me.role) && detail.status === 'draft' && <div className="manual-panel">
+            {canAllocate(me.role) && detail.status !== 'archived' && <div className="manual-panel">
               <div id="manual-assignment"><h4>Manual assignment</h4><p className="muted">Select a venue and prefects. Existing duties are never moved automatically.</p></div>
                 <SearchInput value={query} onChange={setQuery} />
               <label>Venue<select id="manual-venue" value={selectedVenue} onChange={e => setSelectedVenue(e.target.value)}><option value="">Choose a venue</option>{venues.filter(v => v.active).map(v => <option key={v.id} value={v.id}>{v.name} · max {v.max_prefects}</option>)}</select></label>

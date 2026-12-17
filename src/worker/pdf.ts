@@ -96,19 +96,35 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
     const key = keyOf(duty);
     grouped.set(key, [...(grouped.get(key) ?? []), duty]);
   }
-  const groups = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const groups = [...grouped.entries()].sort(([a], [b]) => {
+    const aIndependent = !a.split('\u0000', 1)[0];
+    const bIndependent = !b.split('\u0000', 1)[0];
+    return Number(aIndependent) - Number(bIndependent) || a.localeCompare(b);
+  });
   let lastSection: string | null = null;
   for (const [, duties] of groups) {
     const first = duties[0];
     const section = clean(first.section) || 'Independent venues';
     const venue = clean(first.venue);
     if (section !== lastSection) {
+      if (lastSection !== null) {
+        ensure(90);
+        y -= 8;
+        page.drawLine({ start: { x: margin, y }, end: { x: pageSize[0] - margin, y }, thickness: 0.6, color: muted });
+        y -= 12;
+      } else {
+        ensure(64);
+      }
       sectionHeader(section);
       lastSection = section;
     }
-    for (const duty of duties)
-      row(`${venue}: ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`,
-        '', 'duty');
+    ensure(39);
+    text(venue, margin + 7, y, width - 14, 9, accent);
+    y -= 17;
+    const orderedDuties = [...duties].sort((a, b) =>
+      Number(b.grade) - Number(a.grade) || clean(a.name).localeCompare(clean(b.name)));
+    for (const [index, duty] of orderedDuties.entries())
+      row(`${index + 1}. ${clean(duty.name)} (G${clean(duty.grade)}${duty.gender ? `,${duty.gender}` : ''})`, '', 'duty');
   }
 
   if (y - 66 < margin) newPage();
@@ -125,7 +141,7 @@ async function drawReport(snapshot: any, logoData?: { bytes: Uint8Array; mime: s
 export async function exportDutyPdf(id: string, me: any, env: any) {
   if (!isAllowed(me.role)) return reply({ error: 'Forbidden' }, 403);
   const snapshot = await env.DB.prepare(
-    'SELECT data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY created_at DESC LIMIT 1'
+    'SELECT data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY allocation_version DESC,created_at DESC LIMIT 1'
   ).bind(id).first();
   if (!snapshot) return reply({ error: 'Confirm this duty list before exporting its PDF' }, 409);
   try {

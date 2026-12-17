@@ -45,11 +45,19 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
     name: i === 0 ? 'නිමල් පෙරේරා' : `Prefect ${i}`, grade: i === 0 ? 10 : 12,
     gender: i === 0 ? 'F' : 'M', class: 'LegacyClassValue', section_id: 'LegacySectionValue'
   }));
+  duties.push(
+    { venue: '7C', section: 'Section 7C', name: 'Prefect Two', grade: 11, gender: 'F' },
+    { venue: '7C', section: 'Section 7C', name: 'Prefect One', grade: 12, gender: 'M' }
+  );
   const snapshot = { academic_year: '2027', term: '1', settings: [{ key: 'school_name', value: 'School' }],
     head_board: [{ name: 'Head Board Member', grade: 13, gender: 'M', position: 'head' }],
     unfilled_venues: [{ venue: 'Main Gate', section: null, missing: 1 }], duties };
   db.prepare('INSERT INTO allocation_snapshots (id,allocation_id,data_json,created_by) VALUES (?,?,?,?)')
     .run('s', 'a', JSON.stringify(snapshot), 'u');
+  const updatedSnapshot = { ...snapshot, duties: [...duties,
+    { venue: 'Updated venue', section: 'Science', name: 'Latest Version Prefect', grade: 12, gender: 'F' }] };
+  db.prepare('INSERT INTO allocation_snapshots (id,allocation_id,allocation_version,data_json,created_by) VALUES (?,?,?,?,?)')
+    .run('s2', 'a', 1, JSON.stringify(updatedSnapshot), 'u');
   const response = await exportDutyPdf('a', { role: 'duty_editor' }, env);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /application\/pdf/);
@@ -71,6 +79,11 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   assert.ok(pdfText.includes('Sujatha Vidyalaya'));
   assert.ok(pdfText.includes('(G13,M)'));
   assert.ok(pdfText.includes('(G10,F)'));
+  assert.ok(pdfText.includes('1. Prefect One (G12,M)'));
+  assert.ok(pdfText.includes('2. Prefect Two (G11,F)'));
+  assert.ok(pdfText.includes('Latest Version Prefect'));
+  assert.equal((pdfText.match(/7C/g) ?? []).length, 2);
+  assert.ok(pdfText.indexOf('Independent venues') > pdfText.indexOf('Section 7C'));
   assert.ok(!pdfText.includes('UNFILLED VENUES'));
   assert.ok(!pdfText.includes('Main Gate'));
   assert.ok(!pdfText.includes('needed'));
@@ -84,6 +97,7 @@ test('logo upload is role-checked and English-only PDF export paginates', async 
   }), env);
   const publicSnapshot: any = await snapshotResponse.json();
   assert.equal(snapshotResponse.status, 200);
+  assert.ok(JSON.stringify(publicSnapshot).includes('Latest Version Prefect'));
   assert.ok(!JSON.stringify(publicSnapshot).includes('LegacyClassValue'));
   assert.ok(!('class' in publicSnapshot.duties[0]));
   assert.ok(!('section_id' in publicSnapshot.duties[0]));

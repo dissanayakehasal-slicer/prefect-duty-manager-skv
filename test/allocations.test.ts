@@ -33,10 +33,17 @@ test('preview, apply, manual assign and confirm', async () => {
   assert.equal((await call(`/${id}/assign`, { version: 2, venueId: amayaAt, remove: ['a'] })).status, 200);
   assert.equal((await call(`/${id}/assign`, { version: 3, venueId: amayaAt, add: ['a'] })).status, 200);
   assert.equal((await call(`/${id}/confirm`, { version: 4 })).status, 200);
-  assert.equal((await call(`/${id}/assign`, { version: 5, venueId: 'v', remove: ['a'] })).status, 409);
-  const saved = (db.prepare('SELECT data_json FROM allocation_snapshots').get() as any).data_json;
-  assert.match(saved, /Amaya/);
-  assert.doesNotMatch(saved, /"class"|"section_id"/);
+  assert.equal((await call(`/${id}/assign`, { version: 5, venueId: amayaAt, remove: ['a'] })).status, 200);
+  const allocation = db.prepare('SELECT status,version FROM allocations WHERE id=?').get(id) as any;
+  assert.equal(allocation.status, 'confirmed');
+  assert.equal(allocation.version, 6);
+  assert.equal((await call(`/${id}/confirm`, { version: 6 })).status, 409);
+  const snapshots = db.prepare('SELECT allocation_version,data_json FROM allocation_snapshots WHERE allocation_id=? ORDER BY allocation_version').all(id) as any[];
+  assert.equal(snapshots.length, 2);
+  assert.deepEqual(snapshots.map(snapshot => snapshot.allocation_version), [5, 6]);
+  assert.match(snapshots[0].data_json, /Amaya/);
+  assert.doesNotMatch(snapshots[0].data_json, /"class"|"section_id"/);
+  assert.doesNotMatch(snapshots[1].data_json, /Amaya/);
 });
 
 test('confirms partial and empty drafts while recording venue vacancies', async () => {
@@ -47,7 +54,10 @@ test('confirms partial and empty drafts while recording venue vacancies', async 
   const snapshot = JSON.parse(saved.data_json);
   assert.equal(snapshot.duties.length, 0);
   assert.deepEqual(snapshot.unfilled_venues.map((venue: any) => venue.venue), ['Gate', 'Hall']);
-  assert.equal((await call(`/${id}/assign`, { version: 2, venueId: 'v', add: ['a'] })).status, 409);
+  assert.equal((await call(`/${id}/assign`, { version: 2, venueId: 'v', add: ['a'] })).status, 200);
+  const current = db.prepare('SELECT status,version FROM allocations WHERE id=?').get(id) as any;
+  assert.equal(current.status, 'confirmed');
+  assert.equal(current.version, 3);
 });
 
 test('manual assignments can explicitly override a seniority warning', async () => {
@@ -60,6 +70,19 @@ test('manual assignments can explicitly override a seniority warning', async () 
   assert.equal(denied.needsOverride, true);
   assert.equal((await call(`/${id}/assign`, { ...request, override: true })).status, 200);
   assert.ok((await call(`/${id}`, {}, 'GET')).issues.some((issue: any) => issue.code === 'seniority'));
+});
+
+test('auto preview prioritizes a linked section head in their own section', async () => {
+  db.exec(`INSERT INTO sections (id,name) VALUES ('leader-section','Leader section');
+    INSERT INTO prefects (id,full_name,grade,section_id) VALUES
+      ('section-member','Senior member',13,'leader-section'),
+      ('section-lead','Section head',11,'leader-section');
+    UPDATE sections SET head_prefect_id='section-lead' WHERE id='leader-section';
+    INSERT INTO venues (id,name,section_id,grade,min_prefects,max_prefects)
+      VALUES ('leader-venue','Leader venue','leader-section',6,1,1);`);
+  const { id } = await call('', { academic_year: '2028', term: '2' });
+  const preview = await call(`/${id}/preview`, { mode: 'gaps' });
+  assert.equal(preview.proposed.find((assignment: any) => assignment.venueId === 'leader-venue')?.prefectId, 'section-lead');
 });
 
 test('still blocks confirming unsafe assignments despite allowing vacancies', async () => {

@@ -1,4 +1,4 @@
-export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null; gender?: 'M' | 'F' | null; sectionId?: string | null };
+export type Prefect = { id: string; name: string; grade: number; active: boolean; position?: string | null; gender?: 'M' | 'F' | null; sectionId?: string | null; sectionHead?: boolean };
 export type Venue = { id: string; name: string; grade: number | null; min: number; max: number; active: boolean; sectionId?: string | null };
 export type Assignment = { venueId: string; prefectId: string; source: 'manual' | 'auto' };
 export type Issue = { severity: 'critical' | 'warning' | 'info'; code: string; message: string; fix: string; venueId?: string; prefectId?: string };
@@ -19,8 +19,11 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
     .sort((a, b) => (b.grade ?? 0) - (a.grade ?? 0) || a.name.localeCompare(b.name));
   const count = new Map(open.map(v => [v.id, existing.filter(a => a.venueId === v.id).length]));
   const proposed: Assignment[] = [];
+  const isSectionHeadFor = (p: Prefect, venue: Venue) =>
+    p.sectionHead === true && p.sectionId != null && p.sectionId === venue.sectionId;
   const priority = (a: Prefect, b: Prefect, venue: Venue) =>
-    Number(b.sectionId === venue.sectionId && venue.sectionId != null) -
+    Number(isSectionHeadFor(b, venue)) - Number(isSectionHeadFor(a, venue))
+    || Number(b.sectionId === venue.sectionId && venue.sectionId != null) -
       Number(a.sectionId === venue.sectionId && venue.sectionId != null)
     || b.grade - a.grade
     || Number(b.gender === 'M') - Number(a.gender === 'M')
@@ -51,7 +54,8 @@ export function allocate(prefects: Prefect[], venues: Venue[], existing: Assignm
         .filter(choice => choice.prefectIndex !== undefined)
         .sort((a, b) => {
           const aPrefect = pool[a.prefectIndex!], bPrefect = pool[b.prefectIndex!];
-          return Number(bPrefect.sectionId === b.venue.sectionId && b.venue.sectionId != null)
+          return Number(isSectionHeadFor(bPrefect, b.venue)) - Number(isSectionHeadFor(aPrefect, a.venue))
+            || Number(bPrefect.sectionId === b.venue.sectionId && b.venue.sectionId != null)
             - Number(aPrefect.sectionId === a.venue.sectionId && a.venue.sectionId != null)
             || bPrefect.grade - aPrefect.grade
             || Number(bPrefect.gender === 'M') - Number(aPrefect.gender === 'M')
