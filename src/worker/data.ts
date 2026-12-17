@@ -43,12 +43,20 @@ export async function writeData(method: string, path: string, body: any, me: { i
       && !await env.DB.prepare('SELECT 1 FROM sections WHERE id=?').bind(row.section_id).first())
       return reply({ error: 'Invalid section_id' }, 400);
     if (table === 'sections') {
+      if (row.head_prefect_id && row.head_prefect_id === row.co_head_prefect_id)
+        return reply({ error: 'Choose different prefects for Section Head and Co-head' }, 400);
       for (const field of ['head_prefect_id', 'co_head_prefect_id']) {
         if (!row[field]) continue;
-        const prefect = await env.DB.prepare('SELECT section_id,position,active FROM prefects WHERE id=?').bind(row[field]).first();
+        const prefect = await env.DB.prepare('SELECT section_id,position,active,grade FROM prefects WHERE id=?').bind(row[field]).first();
         if (!prefect || prefect.section_id !== rowId || !prefect.active || prefect.position)
           return reply({ error: 'Section heads must be active prefects assigned to this section' }, 400);
         const alreadyLinked = current?.head_prefect_id === row[field] || current?.co_head_prefect_id === row[field];
+        if (!alreadyLinked) {
+          const seniority = await env.DB.prepare(`SELECT MAX(grade) AS highest_grade FROM prefects
+            WHERE section_id=? AND active=1 AND position IS NULL`).bind(rowId).first();
+          if (seniority?.highest_grade !== null && prefect.grade < seniority.highest_grade)
+            return reply({ error: 'Choose a prefect at the highest active grade in this section' }, 400);
+        }
         if (!alreadyLinked && await env.DB.prepare(`SELECT 1 FROM assignments a
           JOIN allocations al ON al.id=a.allocation_id
           WHERE a.prefect_id=? AND al.status IN ('draft','confirmed') LIMIT 1`).bind(row[field]).first())

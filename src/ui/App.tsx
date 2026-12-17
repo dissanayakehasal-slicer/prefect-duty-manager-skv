@@ -790,10 +790,19 @@ function App() {
     return <Empty title="Page unavailable" message="This module is not available for your role." />;
   };
 
+  const sectionLeaderOptions = (field: string) => {
+    const otherField = field === 'head_prefect_id' ? 'co_head_prefect_id' : 'head_prefect_id';
+    const members = prefects.filter(prefect => prefect.active && !prefect.position && prefect.section_id === modal?.row?.id);
+    const highestGrade = Math.max(0, ...members.map(prefect => prefect.grade));
+    return members.filter(prefect => (prefect.grade === highestGrade || prefect.id === form[field])
+      && (prefect.id === form[field] || prefect.id !== form[otherField]))
+      .sort((a, b) => b.grade - a.grade || a.full_name.localeCompare(b.full_name));
+  };
   const dataFields = modal?.table === 'prefects'
     ? [
-      ['full_name', 'Full name', 'text'], ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'],
-      ['section_id', 'Section (optional)', 'section'], ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
+      ['full_name', 'Full name', 'text'], ['section_id', 'Section (optional)', 'section'],
+      ['grade', 'Grade', 'number'], ['gender', 'Gender (optional)', 'gender'],
+      ['position', 'Head Board position', 'position'], ['active', 'Active', 'active']
     ]
     : modal?.table === 'venues'
       ? [['name', 'Venue name', 'text'], ['section_id', 'Section', 'section'], ['grade', 'Grade (optional)', 'optional-number'], ['min_prefects', 'Minimum prefects', 'number'], ['max_prefects', 'Capacity', 'number'], ['active', 'Active', 'active']]
@@ -832,13 +841,20 @@ function App() {
     {modal && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}>
       <form className="modal-card" onSubmit={saveRecord}><div className="modal-head"><div><p className="eyebrow">{modal.row ? 'EDIT RECORD' : 'NEW RECORD'}</p><h3>{modal.row ? 'Update' : 'Add'} {modal.table === 'prefects' ? 'prefect' : modal.table === 'venues' ? 'venue' : 'section'}</h3></div><button type="button" className="icon-button" onClick={() => setModal(null)}><X size={18} /></button></div>
         <div className="form-stack">{dataFields.map(([key, label, type]) => <label key={key}>{label}
-          {type === 'section' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">No section</option>{sections.map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select>
-            : type === 'prefect' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">None</option>{prefects.filter(prefect => prefect.active && !prefect.position
-              && Boolean(modal.row?.id) && prefect.section_id === modal.row?.id).map(prefect => <option key={prefect.id} value={prefect.id}>{prefect.full_name} · Grade {prefect.grade}</option>)}</select>
+          {type === 'section' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}>
+            {sections.length ? <option value="">No section</option> : <option value="" disabled>No sections yet — create one in Sections first</option>}
+            {[...sections].sort((a, b) => a.name.localeCompare(b.name)).map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select>
+            : type === 'prefect' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}>
+              <option value="">None</option>{sectionLeaderOptions(key).map(prefect => <option key={prefect.id} value={prefect.id}>{prefect.full_name} · Grade {prefect.grade}</option>)}</select>
             : type === 'gender' ? <select value={form[key] ?? ''} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">Not specified</option><option value="M">Male</option><option value="F">Female</option></select>
             : type === 'position' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}><option value="">No position</option><option value="head">Head Prefect</option><option value="deputy_head">Deputy Head Prefect</option><option value="games_captain">Games Captain</option><option value="deputy_games_captain">Deputy Games Captain</option></select>
               : type === 'active' ? <select value={form[key]} onChange={e => setForm({ ...form, [key]: Number(e.target.value) })}><option value={1}>Active</option><option value={0}>Inactive</option></select>
                 : <input type={type.includes('number') ? 'number' : 'text'} min={type.includes('number') ? 0 : undefined} max={key === 'grade' ? 13 : undefined} value={form[key] ?? ''} required={!['grade', 'section_id', 'position', 'head', 'co_head'].includes(key)} onChange={e => setForm({ ...form, [key]: type.includes('number') && e.target.value !== '' ? Number(e.target.value) : e.target.value })} />}
+          {type === 'section' && modal.table === 'prefects' && <small className="muted">Choose a section to make this prefect eligible as its Head or Co-head.</small>}
+          {type === 'section' && modal.table === 'venues' && <small className="muted">Choose a section to group this venue with its section in the duty list and PDF.</small>}
+          {type === 'prefect' && <small className="muted">{modal.row?.id
+            ? 'Only active prefects in this section at the highest grade are selectable. Grade 11 is allowed when it is the highest grade.'
+            : 'Create the section and assign prefects to it first, then edit the section to choose leaders.'}</small>}
         </label>)}</div>
         <div className="modal-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancel</button><button className="primary"><Check size={15} />Save record</button></div>
       </form>

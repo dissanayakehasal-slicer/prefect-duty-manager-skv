@@ -86,6 +86,21 @@ test('prefect section links support grouping and section leads', async () => {
   assert.equal(db.prepare("SELECT head_prefect_id FROM sections WHERE id='science'").get()?.head_prefect_id, created.id);
   assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { section_id: null }, admin, env)).status, 409);
   assert.equal((await writeData('PATCH', `/api/prefects/${created.id}`, { active: 0 }, admin, env)).status, 409);
+  const grade11: any = await (await writeData('POST', '/api/prefects', {
+    full_name: 'Grade Eleven Prefect', grade: 11, section_id: 'science'
+  }, admin, env)).json();
+  assert.equal((await writeData('PATCH', '/api/sections/science', {
+    co_head_prefect_id: grade11.id
+  }, admin, env)).status, 200);
+  assert.equal((await writeData('PATCH', '/api/sections/science', {
+    co_head_prefect_id: created.id
+  }, admin, env)).status, 400);
+  const junior: any = await (await writeData('POST', '/api/prefects', {
+    full_name: 'Junior Section Prefect', grade: 9, section_id: 'science'
+  }, admin, env)).json();
+  assert.equal((await writeData('PATCH', '/api/sections/science', {
+    co_head_prefect_id: junior.id
+  }, admin, env)).status, 400);
   const assigned: any = await (await writeData('POST', '/api/prefects', {
     full_name: 'Currently Assigned Prefect', grade: 11, section_id: 'science'
   }, admin, env)).json();
